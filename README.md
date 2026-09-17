@@ -12,11 +12,6 @@ Egyszerű bemutatkozó / placeholder oldal az apasupa indie app projektekhez.
 | `index.html` | Az egész oldal, beágyazott CSS-sel (nincs build) |
 | `netlify.toml` | Netlify publish-könyvtár és HTTP fejlécek |
 
-## Teendő
-
-Az `index.html`-ben a `KOFI_USERNAME` helyére a saját Ko-fi felhasználónév kerüljön
-(két helyen: az iframe `src`-jében és a tartalék linkben).
-
 ## Helyi megtekintés
 
 ```sh
