@@ -3,7 +3,9 @@
 Egyszerű bemutatkozó / placeholder oldal az apasupa indie app projektekhez.
 
 - Élő oldal: https://apasupa.com
-- Első projekt: [Matecska](https://matecska.apasupa.com)
+- Projektek:
+  - [Matecska](https://matecska.apasupa.com)
+  - [Kifogásgenerátor](https://excuse.apasupa.com)
 
 ## Szerkezet
 
