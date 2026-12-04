@@ -12,14 +12,19 @@ const json = (status, body, headers = {}) =>
     headers: { "Content-Type": "application/json; charset=utf-8", ...headers },
   });
 
+// A listák felülírhatók, ezért a válaszokat nem cache-eljük: az app mindig a friss
+// feltöltési időt lássa.
 const publicRead = {
   "Access-Control-Allow-Origin": "*",
-  "Cache-Control": "public, max-age=60",
+  "Cache-Control": "no-cache",
 };
+
+/** A lista feltöltési ideje (verzió). A felülírás előtti listáknál a létrehozás ideje. */
+const uploadedAtOf = (meta) => meta?.uploadedAt ?? meta?.createdAt ?? null;
 
 /**
  * @param {object} deps
- * @param {() => object} deps.store  Netlify Blobs-kompatibilis tár (get, getMetadata, setJSON, list)
+ * @param {() => object} deps.store  Netlify Blobs-kompatibilis tár (get, getWithMetadata, getMetadata, setJSON, list)
  * @param {(token: string, ip?: string) => Promise<{ success: boolean, errors?: string[] }>} deps.verifyCaptcha
  * @param {() => Date} [deps.now]
  */
@@ -36,21 +41,30 @@ export function createListsHandler({ store, verifyCaptcha, now = () => new Date(
           slug: key,
           name: meta.name ?? key,
           count: meta.count ?? null,
+          uploadedAt: uploadedAtOf(meta),
           createdAt: meta.createdAt ?? null,
           url: listUrl(req, key),
         };
       }),
     );
-    items.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    items.sort((a, b) => String(b.uploadedAt).localeCompare(String(a.uploadedAt)));
     return json(200, { lists: items }, publicRead);
   }
 
   async function getOne(slug) {
-    const list = /^[a-z0-9-]{1,60}$/.test(slug) ? await store().get(slug, { type: "json" }) : null;
-    if (!list) return json(404, { error: "Nincs ilyen lista." }, { "Access-Control-Allow-Origin": "*" });
-    return json(200, list, publicRead);
+    const entry = /^[a-z0-9-]{1,60}$/.test(slug)
+      ? await store().getWithMetadata(slug, { type: "json" })
+      : null;
+    if (!entry?.data) return json(404, { error: "Nincs ilyen lista." }, { "Access-Control-Allow-Origin": "*" });
+    const { name, songs } = entry.data;
+    return json(200, { name, uploadedAt: uploadedAtOf(entry.metadata), songs }, publicRead);
   }
 
+  /**
+   * Új lista vagy (overwrite: true esetén) meglévő felülírása. A sorrend szándékos:
+   * a formátumhiba és a névütközés a captcha ellenőrzése előtt derül ki, így a
+   * captcha token nem fogy el, és a felülírás megerősítése után újra felhasználható.
+   */
   async function create(req, ip) {
     const length = Number(req.headers.get("content-length") || 0);
     if (length > MAX_BODY_BYTES) return json(413, { error: "A lista túl nagy." });
@@ -68,28 +82,46 @@ export function createListsHandler({ store, verifyCaptcha, now = () => new Date(
     if (!token || token.length > MAX_TOKEN_LENGTH) {
       return json(403, { error: "Hiányzik a captcha. Töltsd ki újra." });
     }
-    const captcha = await verifyCaptcha(token, ip);
-    if (!captcha.success) {
-      return json(403, { error: "A captcha ellenőrzése nem sikerült, vagy lejárt. Töltsd ki újra." });
-    }
 
     const { list, errors } = validateList({ name: body.name, songs: body.songs });
     if (errors) return json(422, { error: "A lista nem felel meg a formátumnak.", details: errors });
 
     const slug = slugify(list.name);
     const s = store();
-    if (await s.getMetadata(slug)) {
+    const existing = (await s.getMetadata(slug))?.metadata ?? null;
+    if (existing && body.overwrite !== true) {
       return json(409, {
-        error: `Már van lista ezzel a névvel (azonosító: ${slug}). Válassz másik nevet.`,
+        error: `Már van lista ezzel a névvel: „${existing.name ?? slug}”.`,
+        code: "exists",
+        existing: {
+          slug,
+          name: existing.name ?? slug,
+          count: existing.count ?? null,
+          uploadedAt: uploadedAtOf(existing),
+        },
       });
     }
+
+    const captcha = await verifyCaptcha(token, ip);
+    if (!captcha.success) {
+      return json(403, { error: "A captcha ellenőrzése nem sikerült, vagy lejárt. Töltsd ki újra." });
+    }
+
+    const uploadedAt = now().toISOString();
     await s.setJSON(slug, list, {
-      metadata: { name: list.name, count: list.songs.length, createdAt: now().toISOString() },
+      metadata: {
+        name: list.name,
+        count: list.songs.length,
+        createdAt: existing?.createdAt ?? uploadedAt,
+        uploadedAt,
+      },
     });
-    return json(201, {
+    return json(existing ? 200 : 201, {
       slug,
       name: list.name,
       count: list.songs.length,
+      uploadedAt,
+      updated: Boolean(existing),
       url: listUrl(req, slug),
     });
   }

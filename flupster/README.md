@@ -27,16 +27,25 @@ mindegy; hiányzó, ismeretlen vagy duplikált oszlopnál az importer hibát jel
 
 | Kérés | Válasz |
 | --- | --- |
-| `GET /api/lists` | `{"lists": [{"slug", "name", "count", "createdAt", "url"}]}`, legújabb elöl |
-| `GET /api/lists/<slug>` | `{"name", "songs": [{"url", "title", "artist", "releaseYear"}]}`: az app formátuma (SPEC.md) |
-| `POST /api/lists` | törzs: `{"name", "songs", "captchaToken"}` → `201 {"slug", "name", "count", "url"}` |
+| `GET /api/lists` | `{"lists": [{"slug", "name", "count", "uploadedAt", "createdAt", "url"}]}`, a legutóbb feltöltött elöl |
+| `GET /api/lists/<slug>` | `{"name", "uploadedAt", "songs": [{"url", "title", "artist", "releaseYear"}]}`: az app formátuma (SPEC.md) |
+| `POST /api/lists` | törzs: `{"name", "songs", "captchaToken", "overwrite"?}` → `201` (új) / `200` (felülírva) `{"slug", "name", "count", "uploadedAt", "updated", "url"}` |
 
-Hibák: `403` captcha, `409` már van ilyen nevű lista (a slug ütközik; felülírás nincs),
-`413` túl nagy, `422` formátumhiba (`details` tömbben a dalonkénti hibák), `404`, `405`.
+**Verziózás:** a lista verziója az `uploadedAt` (ISO 8601, UTC), az utolsó feltöltés ideje.
+Azonos nevű (azonos slugú) lista feltöltése `409`-et ad (`code: "exists"`, `existing`: a
+fent lévő verzió neve, dalszáma, feltöltési ideje), hacsak a kérésben nincs `overwrite: true`.
+Az importer ilyenkor megerősítést kér, és a felülírást ugyanazzal a captcha tokennel küldi
+(a 409 a captcha ellenőrzése előtt jön, így a token nem fogy el). Bárki felülírhat bármely
+listát, aki kitölti a captchát; a régi verzió nem marad meg. A `createdAt` az első feltöltés ideje.
+Az app a letöltött lista `uploadedAt`-ját összeveti a `GET /api/lists` értékével, és ha a
+fent lévő újabb, frissíthetőnek jelzi.
+
+Hibák: `403` captcha, `409` névütközés (lásd fent), `413` túl nagy, `422` formátumhiba
+(`details` tömbben a dalonkénti hibák), `404`, `405`.
 A szerver a böngészőtől függetlenül újra ellenőriz mindent. A linkeket kanonikus
 `https://open.spotify.com/track/<ID>` alakra hozza, az évet egész számmá alakítja.
 
-A GET végpontok CORS-nyitottak és 60 másodpercig cache-elhetők.
+A GET végpontok CORS-nyitottak, és nem cache-elhetők (`no-cache`), hogy a frissítés azonnal látsszon.
 
 ## Szerkezet
 
@@ -72,4 +81,4 @@ A dev szerver nem igényel `npm install`-t: a Netlify Blobs helyett memóriában
    a Netlifyn van, a rekordot magától létrehozza, a HTTPS tanúsítvány is automatikus.
 
 A Netlify Blobs tár (`flupster-lists`) az első feltöltéskor jön létre. Listát törölni
-vagy átnevezni a Netlify felületén lehet (Blobs), vagy később egy admin végponttal.
+a Netlify felületén lehet (Blobs).

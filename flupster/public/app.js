@@ -12,7 +12,11 @@ const state = {
   widgetId: null,
   parsed: null, // { songs, headerErrors, rowErrors, fileName }
   busy: false,
+  lists: [], // a szerveren lévő listák (a névütközés előzetes jelzéséhez)
 };
+
+const formatTime = (iso) =>
+  iso ? new Date(iso).toLocaleString("hu-HU", { dateStyle: "medium", timeStyle: "short" }) : "ismeretlen időpontban";
 
 /** Kis DOM-építő: a felhasználói adat mindig textContent-ként kerül be. */
 function el(tag, props = {}, ...children) {
@@ -111,6 +115,7 @@ async function onFileChange() {
   // Ha még nincs név megadva, a fájlnévből ajánlunk egyet.
   const nameInput = $("list-name");
   if (!nameInput.value.trim()) nameInput.value = file.name.replace(/\.[^.]+$/, "").replace(/[_]+/g, " ");
+  updateNameHint();
   renderReport();
 }
 
@@ -155,6 +160,17 @@ function renderReport() {
   updateSubmit();
 }
 
+/** Figyelmeztetés, ha ilyen nevű lista már van a szerveren (feltöltéskor rákérdezünk). */
+function updateNameHint() {
+  const slug = slugify($("list-name").value);
+  const existing = slug && state.lists.find((l) => l.slug === slug);
+  const hint = $("name-hint");
+  hint.textContent = existing
+    ? `Már van „${existing.name}” nevű lista (${existing.count ?? "?"} dal, feltöltve: ${formatTime(existing.uploadedAt)}). Feltöltéskor megerősítés után felülírod, és az appban frissíthetőként jelenik meg.`
+    : "";
+  hint.hidden = !existing;
+}
+
 function checkName({ show } = {}) {
   const { error } = validateName($("list-name").value);
   const box = $("name-error");
@@ -176,22 +192,37 @@ function updateSubmit() {
 async function onSubmit(event) {
   event.preventDefault();
   if (!checkName({ show: true }) || $("submit").disabled) return;
+  await upload({ overwrite: false });
+}
+
+/** Feltöltés. Névütközésnél (409) megerősítést kér; a captcha token ilyenkor nem fogy el. */
+async function upload({ overwrite }) {
   state.busy = true;
   updateSubmit();
   $("submit").textContent = "Feltöltés…";
   const result = $("result");
   result.replaceChildren();
+  let keepCaptcha = false;
   try {
     const res = await fetch("/api/lists", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: $("list-name").value, songs: state.parsed.songs, captchaToken: state.token }),
+      body: JSON.stringify({
+        name: $("list-name").value,
+        songs: state.parsed.songs,
+        captchaToken: state.token,
+        overwrite,
+      }),
     });
     const data = await res.json().catch(() => ({}));
-    if (res.status === 201) {
+    if (res.status === 201 || res.status === 200) {
       result.append(
         el("div", { class: "box ok" },
-          el("p", {}, el("strong", {}, `„${data.name}” feltöltve`), ` (${data.count} dal). Ezt a linket add meg az appban:`),
+          el("p", {},
+            el("strong", {}, `„${data.name}” ${data.updated ? "frissítve" : "feltöltve"}`),
+            ` (${data.count} dal, ${formatTime(data.uploadedAt)}).`,
+            data.updated ? " Az appban frissíthetőként jelenik meg." : " Az appban a letölthető listák között megjelenik, vagy ezzel a linkkel is letölthető:",
+          ),
           el("div", { class: "copy-row" },
             el("code", {}, data.url),
             el("button", { class: "btn secondary", type: "button", onclick: (e) => copy(data.url, e.currentTarget) }, "Másolás"),
@@ -202,6 +233,19 @@ async function onSubmit(event) {
       state.parsed = null;
       renderReport();
       loadLists();
+    } else if (res.status === 409 && data.code === "exists") {
+      keepCaptcha = true;
+      const ex = data.existing;
+      result.append(
+        el("div", { class: "box warn", role: "alert" },
+          el("p", {}, el("strong", {}, `Már van „${ex.name}” nevű lista.`)),
+          el("p", {}, `A fent lévő verzió: ${ex.count ?? "?"} dal, feltöltve: ${formatTime(ex.uploadedAt)}. Felülírod az új, ${state.parsed.songs.length} dalos változattal? A régi verzió nem állítható vissza.`),
+          el("div", { class: "copy-row" },
+            el("button", { class: "btn", type: "button", onclick: (e) => { e.currentTarget.disabled = true; upload({ overwrite: true }); } }, "Felülírás"),
+            el("button", { class: "btn secondary", type: "button", onclick: () => { result.hidden = true; $("list-name").focus(); } }, "Mégse, átnevezem"),
+          ),
+        ),
+      );
     } else {
       result.append(
         el("div", { class: "box error", role: "alert" },
@@ -216,7 +260,7 @@ async function onSubmit(event) {
     result.hidden = false;
     state.busy = false;
     $("submit").textContent = "Feltöltés";
-    resetCaptcha(); // a Turnstile token egyszer használható
+    if (!keepCaptcha) resetCaptcha(); // a Turnstile token egyszer használható
     updateSubmit();
   }
 }
@@ -239,13 +283,15 @@ async function loadLists() {
     const res = await fetch("/api/lists", { cache: "no-store" });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const { lists } = await res.json();
+    state.lists = lists;
+    updateNameHint();
     ul.replaceChildren(
       ...(lists.length
         ? lists.map((l) =>
             el("li", {},
               el("a", { href: l.url }, l.name),
               " ",
-              el("span", { class: "meta" }, [l.count != null ? `${l.count} dal` : null, l.createdAt ? new Date(l.createdAt).toLocaleDateString("hu-HU") : null].filter(Boolean).join(" · ")),
+              el("span", { class: "meta" }, [l.count != null ? `${l.count} dal` : null, l.uploadedAt ? `feltöltve: ${formatTime(l.uploadedAt)}` : null].filter(Boolean).join(" · ")),
             ),
           )
         : [el("li", { class: "hint" }, "Még nincs feltöltött lista.")]),
@@ -260,6 +306,7 @@ async function loadLists() {
 $("list-file").addEventListener("change", onFileChange);
 $("list-name").addEventListener("input", () => {
   if (slugify($("list-name").value)) $("name-error").hidden = true;
+  updateNameHint();
   updateSubmit();
 });
 $("list-name").addEventListener("blur", () => checkName({ show: true }));

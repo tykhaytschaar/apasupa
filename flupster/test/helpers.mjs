@@ -67,6 +67,11 @@ export function memoryStore() {
       if (!e) return null;
       return type === "json" ? JSON.parse(e.value) : e.value;
     },
+    async getWithMetadata(key, { type } = {}) {
+      const e = data.get(key);
+      if (!e) return null;
+      return { data: type === "json" ? JSON.parse(e.value) : e.value, etag: "x", metadata: e.metadata };
+    },
     async getMetadata(key) {
       const e = data.get(key);
       return e ? { etag: "x", metadata: e.metadata } : null;
