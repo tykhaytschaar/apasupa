@@ -1,0 +1,75 @@
+# Flupster – lista-importer és API
+
+`flupster.apasupa.com`: captchával védett felület, ahol .xlsx vagy .csv táblázatból
+Flupster dallista lesz, és egy REST API, amiről az iOS app betölti.
+
+Külön Netlify site, ugyanebből a repóból (base directory: `flupster`). A fő
+apasupa.com site ezt a mappát nem szolgálja ki.
+
+## Táblázat formátuma
+
+Az első nem üres sor a fejléc, pontosan ezekkel az oszlopokkal (sorrend, kis/nagybetű
+mindegy; hiányzó, ismeretlen vagy duplikált oszlopnál az importer hibát jelez):
+
+| Oszlop | Tartalom |
+| --- | --- |
+| `url` | Spotify track link (`https://open.spotify.com/track/…`, `intl-xx/` és `?si=` is jó) vagy `spotify:track:…` |
+| `title` | Cím |
+| `artist` | Előadó |
+| `releaseYear` | Megjelenés éve (1000–2100) |
+
+- .xlsx: az első munkalap. A régi bináris .xls-t nem olvassa: azt el kell menteni .xlsx-ként.
+- .csv: vessző, pontosvessző vagy tab; UTF-8 vagy Windows-1250 (magyar Excel-export).
+- Az üres sorok kimaradnak. Hibás sor esetén a feltöltés nem engedélyezett, a hibák sorszámmal látszanak.
+- Minta: `public/minta.csv`.
+
+## API
+
+| Kérés | Válasz |
+| --- | --- |
+| `GET /api/lists` | `{"lists": [{"slug", "name", "count", "createdAt", "url"}]}`, legújabb elöl |
+| `GET /api/lists/<slug>` | `{"name", "songs": [{"url", "title", "artist", "releaseYear"}]}`: az app formátuma (SPEC.md) |
+| `POST /api/lists` | törzs: `{"name", "songs", "captchaToken"}` → `201 {"slug", "name", "count", "url"}` |
+
+Hibák: `403` captcha, `409` már van ilyen nevű lista (a slug ütközik; felülírás nincs),
+`413` túl nagy, `422` formátumhiba (`details` tömbben a dalonkénti hibák), `404`, `405`.
+A szerver a böngészőtől függetlenül újra ellenőriz mindent. A linkeket kanonikus
+`https://open.spotify.com/track/<ID>` alakra hozza, az évet egész számmá alakítja.
+
+A GET végpontok CORS-nyitottak és 60 másodpercig cache-elhetők.
+
+## Szerkezet
+
+| Útvonal | Szerep |
+| --- | --- |
+| `public/` | Statikus importer (`index.html`, `app.js`, `style.css`) |
+| `public/lib/songs.js` | Formátum és validáció, a böngésző és a szerver is ezt használja |
+| `public/lib/csv.js`, `public/lib/xlsx.js` | Függőség nélküli CSV- és xlsx-olvasó |
+| `lib/api.mjs` | Az API logikája (tároló és captcha kívülről beadva) |
+| `netlify/functions/` | Netlify Functions: `lists.mjs` (Netlify Blobs tár), `config.mjs` (Turnstile site key) |
+| `scripts/dev-server.mjs` | Helyi szerver memóriabeli tárral |
+| `test/` | `node --test` tesztek |
+
+## Helyben
+
+```sh
+npm test       # tesztek (függőség nélkül futnak)
+npm run dev    # http://localhost:8888, memóriabeli tár, Turnstile teszt-kulcsok
+```
+
+A dev szerver nem igényel `npm install`-t: a Netlify Blobs helyett memóriában tárol
+(újraindításkor kiürül).
+
+## Netlify beállítás (egyszer)
+
+1. Cloudflare dashboard → Turnstile → Add widget, hostname: `flupster.apasupa.com`
+   (és ha kell, a Netlify preview domain). Ebből lesz a site key és a secret key.
+2. Netlify → Add new site → Import from GitHub → `apasupa` repo,
+   **Base directory: `flupster`** (a többit a `flupster/netlify.toml` adja).
+3. Site configuration → Environment variables: `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`
+   (az utóbbi „secret” jelöléssel).
+4. Domain management → Add domain: `flupster.apasupa.com`. Mivel az apasupa.com DNS-e
+   a Netlifyn van, a rekordot magától létrehozza, a HTTPS tanúsítvány is automatikus.
+
+A Netlify Blobs tár (`flupster-lists`) az első feltöltéskor jön létre. Listát törölni
+vagy átnevezni a Netlify felületén lehet (Blobs), vagy később egy admin végponttal.

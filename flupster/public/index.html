@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="robots" content="noindex" />
+  <title>Flupster – lista importálása</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231f6f5f'/%3E%3Ctext x='32' y='42' font-size='30' font-family='system-ui,sans-serif' font-weight='700' text-anchor='middle' fill='%23fff'%3Ef%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/style.css" />
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <a class="brand" href="https://apasupa.com" aria-label="apasupa – kezdőlap">
+        <span class="brand-mark" aria-hidden="true">a</span>
+        apasupa
+      </a>
+      <h1>Flupster lista importálása</h1>
+      <p class="lead">
+        Táblázatból (.xlsx vagy .csv) dallista, amit a Flupster app egy linkről betölt.
+      </p>
+    </header>
+
+    <section aria-labelledby="captcha-cim">
+      <h2 id="captcha-cim"><span class="step">1</span> Ellenőrzés</h2>
+      <div id="captcha" class="captcha"></div>
+      <p id="captcha-status" class="hint" role="status">Captcha betöltése…</p>
+    </section>
+
+    <section aria-labelledby="import-cim">
+      <h2 id="import-cim"><span class="step">2</span> Lista</h2>
+      <form id="import-form" novalidate>
+        <fieldset id="import-fields" disabled>
+          <label class="field">
+            <span>A lista neve</span>
+            <input id="list-name" name="name" type="text" maxlength="80" autocomplete="off"
+                   placeholder="pl. 80-as évek slágerei" required />
+          </label>
+          <p id="name-error" class="error" hidden></p>
+
+          <label class="field">
+            <span>Fájl (.xlsx vagy .csv)</span>
+            <input id="list-file" name="file" type="file"
+                   accept=".xlsx,.csv,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+          </label>
+
+          <details class="format">
+            <summary>Milyen legyen a táblázat?</summary>
+            <p>
+              Az első sor a fejléc, ezekkel az oszlopnevekkel (a sorrend mindegy, más oszlop nem lehet):
+            </p>
+            <table class="spec">
+              <thead><tr><th>Oszlop</th><th>Tartalom</th></tr></thead>
+              <tbody>
+                <tr><td><code>url</code></td><td>Spotify dal linkje (Megosztás → Dal linkjének másolása)</td></tr>
+                <tr><td><code>title</code></td><td>A dal címe</td></tr>
+                <tr><td><code>artist</code></td><td>Előadó</td></tr>
+                <tr><td><code>releaseYear</code></td><td>A megjelenés éve, pl. 1984</td></tr>
+              </tbody>
+            </table>
+            <p>Csak az első munkalapot olvasom. <a href="/minta.csv" download>Minta CSV letöltése</a></p>
+          </details>
+
+          <div id="report" class="report" aria-live="polite"></div>
+
+          <button id="submit" class="btn" type="submit" disabled>Feltöltés</button>
+        </fieldset>
+      </form>
+      <div id="result" class="result" aria-live="polite" hidden></div>
+    </section>
+
+    <section aria-labelledby="listak-cim">
+      <h2 id="listak-cim">Feltöltött listák</h2>
+      <ul id="lists" class="lists"><li class="hint">Betöltés…</li></ul>
+      <p class="hint">
+        API: <code>GET /api/lists</code> (összes lista) és <code>GET /api/lists/&lt;azonosító&gt;</code> (egy lista JSON-ja).
+      </p>
+    </section>
+
+    <footer>
+      <span>© apasupa</span>
+      <a href="https://github.com/tykhaytschaar/apasupa" rel="noopener">Forrás a GitHubon</a>
+    </footer>
+  </div>
+</body>
+</html>

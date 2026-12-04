@@ -17,3 +17,10 @@
   for = "/index.html"
   [headers.values]
     Cache-Control = "public, max-age=0, must-revalidate"
+
+# A flupster/ mappa külön Netlify site (flupster.apasupa.com), itt ne legyen kiszolgálva.
+[[redirects]]
+  from = "/flupster/*"
+  to = "/404.html"
+  status = 404
+  force = true
