@@ -1,6 +1,6 @@
 # Flupster – lista-importer és API
 
-`flupster.apasupa.com`: captchával védett felület, ahol .xlsx vagy .csv táblázatból
+`flupster.apasupa.com`: captchával védett felület, ahol .xlsx, .xls vagy .csv táblázatból
 Flupster dallista lesz, és egy REST API, amiről az iOS app betölti.
 
 Külön Netlify site, ugyanebből a repóból (base directory: `flupster`). A fő
@@ -18,7 +18,7 @@ mindegy; hiányzó, ismeretlen vagy duplikált oszlopnál az importer hibát jel
 | `artist` | Előadó |
 | `releaseYear` | Megjelenés éve (1000–2100) |
 
-- .xlsx: az első munkalap. A régi bináris .xls-t nem olvassa: azt el kell menteni .xlsx-ként.
+- .xlsx és .xls (Excel 97–2003): az első munkalap. Az Excel 5/95 formátumot és a jelszóval védett fájlt nem olvassa.
 - .csv: vessző, pontosvessző vagy tab; UTF-8 vagy Windows-1250 (magyar Excel-export).
 - Az üres sorok kimaradnak. Hibás sor esetén a feltöltés nem engedélyezett, a hibák sorszámmal látszanak.
 - Minta: `public/minta.csv`.
@@ -53,10 +53,11 @@ A GET végpontok CORS-nyitottak, és nem cache-elhetők (`no-cache`), hogy a fri
 | --- | --- |
 | `public/` | Statikus importer (`index.html`, `app.js`, `style.css`) |
 | `public/lib/songs.js` | Formátum és validáció, a böngésző és a szerver is ezt használja |
-| `public/lib/csv.js`, `public/lib/xlsx.js` | Függőség nélküli CSV- és xlsx-olvasó |
+| `public/lib/csv.js`, `public/lib/xlsx.js`, `public/lib/xls.js` | Függőség nélküli CSV-, xlsx- és xls-olvasó |
 | `lib/api.mjs` | Az API logikája (tároló és captcha kívülről beadva) |
 | `netlify/functions/` | Netlify Functions: `lists.mjs` (Netlify Blobs tár), `config.mjs` (Turnstile site key) |
 | `scripts/dev-server.mjs` | Helyi szerver memóriabeli tárral |
+| `scripts/xls2csv.py` | .xls → CSV parancssorból (Python, csak standard könyvtár) |
 | `test/` | `node --test` tesztek |
 
 ## Helyben

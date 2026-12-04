@@ -1,6 +1,7 @@
 import { tableToSongs, validateName, slugify } from "./lib/songs.js";
 import { decodeText, parseCsv } from "./lib/csv.js";
 import { readXlsx, sniff, SpreadsheetError } from "./lib/xlsx.js";
+import { readXls } from "./lib/xls.js";
 
 const $ = (id) => document.getElementById(id);
 const MAX_FILE_BYTES = 5_000_000;
@@ -90,8 +91,9 @@ function resetCaptcha() {
 async function readTable(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const kind = sniff(bytes);
-  if (kind === "zip" || kind === "ole") return readXlsx(bytes);
-  if (/\.xlsx?$/i.test(file.name)) throw new SpreadsheetError("A fájl nem érvényes xlsx.");
+  if (kind === "zip") return readXlsx(bytes);
+  if (kind === "ole") return readXls(bytes);
+  if (/\.xlsx?$/i.test(file.name)) throw new SpreadsheetError("A fájl nem érvényes Excel-táblázat.");
   return parseCsv(decodeText(bytes));
 }
 
