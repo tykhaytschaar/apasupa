@@ -344,6 +344,11 @@ async function loadLists({ attempt = 0 } = {}) {
 // ---- Indítás --------------------------------------------------------------
 
 $("list-file").addEventListener("change", onFileChange);
+// Ugyanazt a (közben javított) fájlt újra kiválasztva a böngésző nem küld
+// change eseményt: a választó megnyitásakor ürítjük, így mindig újraolvassuk.
+// Ha a választást megszakítják, a fájl nélküli állapot jelenik meg.
+$("list-file").addEventListener("click", (e) => (e.currentTarget.value = ""));
+$("list-file").addEventListener("cancel", onFileChange);
 $("list-name").addEventListener("input", () => {
   if (slugify($("list-name").value)) $("name-error").hidden = true;
   updateNameHint();
