@@ -14,6 +14,9 @@ const state = {
   parsed: null, // { songs, headerErrors, rowErrors, fileName }
   busy: false,
   lists: [], // a szerveren lévő listák (a névütközés előzetes jelzéséhez)
+  // Az innen feltöltött listák (slug → lista elem), amíg a szerver listázása
+  // nem látja őket: a Blobs listázása a feltöltés után néhány másodpercig késhet.
+  recent: new Map(),
 };
 
 const formatTime = (iso) =>
@@ -231,10 +234,12 @@ async function upload({ overwrite }) {
           ),
         ),
       );
+      state.recent.set(data.slug, {
+        slug: data.slug, name: data.name, count: data.count, uploadedAt: data.uploadedAt, url: data.url,
+      });
       $("import-form").reset();
       state.parsed = null;
       renderReport();
-      loadLists();
     } else if (res.status === 409 && data.code === "exists") {
       keepCaptcha = true;
       const ex = data.existing;
@@ -264,6 +269,7 @@ async function upload({ overwrite }) {
     $("submit").textContent = "Feltöltés";
     if (!keepCaptcha) resetCaptcha(); // a Turnstile token egyszer használható
     updateSubmit();
+    loadLists(); // minden művelet után, sikertelen után is
   }
 }
 
@@ -279,12 +285,43 @@ async function copy(text, button) {
 
 // ---- Listák ---------------------------------------------------------------
 
-async function loadLists() {
+/**
+ * A szerver listája, kiegészítve az innen frissen feltöltöttekkel, amíg a szerver
+ * még nem látja őket (vagy a régebbi verziójukat látja). Visszaad: lemaradt-e a szerver.
+ */
+function mergeRecent(lists) {
+  const bySlug = new Map(lists.map((l) => [l.slug, l]));
+  let behind = false;
+  for (const [slug, mine] of state.recent) {
+    const server = bySlug.get(slug);
+    if (server && server.uploadedAt && server.uploadedAt >= mine.uploadedAt) {
+      state.recent.delete(slug); // a szerver utolérte
+    } else {
+      bySlug.set(slug, { ...server, ...mine });
+      behind = true;
+    }
+  }
+  const merged = [...bySlug.values()];
+  merged.sort((a, b) => String(b.uploadedAt).localeCompare(String(a.uploadedAt)));
+  return { merged, behind };
+}
+
+const RESYNC_DELAYS = [1500, 4000, 10000];
+let loadSeq = 0;
+let resyncTimer = null;
+
+async function loadLists({ attempt = 0 } = {}) {
   const ul = $("lists");
+  const seq = ++loadSeq; // csak a legutóbbi kérés eredménye számít
+  clearTimeout(resyncTimer);
   try {
     const res = await fetch("/api/lists", { cache: "no-store" });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const { lists } = await res.json();
+    const { merged: lists, behind } = mergeRecent((await res.json()).lists);
+    if (seq !== loadSeq) return;
+    if (behind && attempt < RESYNC_DELAYS.length) {
+      resyncTimer = setTimeout(() => loadLists({ attempt: attempt + 1 }), RESYNC_DELAYS[attempt]);
+    }
     state.lists = lists;
     updateNameHint();
     ul.replaceChildren(
@@ -299,6 +336,7 @@ async function loadLists() {
         : [el("li", { class: "hint" }, "Még nincs feltöltött lista.")]),
     );
   } catch (err) {
+    if (seq !== loadSeq) return;
     ul.replaceChildren(el("li", { class: "hint" }, `A listák nem tölthetők be (${err.message}).`));
   }
 }
