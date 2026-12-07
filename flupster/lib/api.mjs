@@ -13,6 +13,8 @@
 // Bejelentkezve (Authorization: Bearer <accessToken>):
 //   GET/PUT /api/me              profil (becenév)
 //   GET  /api/songs, POST /api/songs, PATCH /api/songs/<id>, POST /api/songs/delete, POST /api/songs/tags
+//                                (közös dalkészlet: a GET minden dalt ad mine/owner/usedByOthers mezővel;
+//                                 címet, előadót, évet a feltöltő módosít, tagelni bárki tagelhet)
 //   POST /api/tags               új közös tag
 //   GET  /api/my/lists, POST /api/my/lists, PATCH|DELETE /api/my/lists/<id>
 //   GET  /api/lookup/spotify?url=…, GET /api/lookup/year?artist=…&title=…
@@ -45,7 +47,7 @@ class HttpError extends Error {
 }
 const bad = (message, extra) => new HttpError(422, message, extra);
 
-const DB_STATUS = { conflict: 409, not_found: 404, invalid: 422, auth: 401, rate_limited: 429, unavailable: 503 };
+const DB_STATUS = { conflict: 409, not_found: 404, forbidden: 403, invalid: 422, auth: 401, rate_limited: 429, unavailable: 503 };
 
 const iso = (value) => (value ? new Date(value).toISOString() : null);
 
@@ -200,6 +202,8 @@ export function createApi({ db, verifyCaptcha, lookup, turnstileSiteKey }) {
       created: r.created.length,
       updated: r.updated.length,
       skipped: r.skipped.length,
+      // A kihagyottakból ennyit más töltött fel (az adatait nem írhatjuk felül).
+      others: r.others.length,
       idBySpotifyId: r.idBySpotifyId,
     });
   }

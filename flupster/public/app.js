@@ -1,6 +1,6 @@
 // A feltöltő felület belépési pontja: belépés, fülek, fiók (becenév, kilépés).
 
-import { $, el, toast } from "./js/dom.js";
+import { $, el, toast, fill } from "./js/dom.js";
 import { api, getSession, logout, onLogout } from "./js/client.js";
 import { state, subscribe, reloadAll, reset } from "./js/store.js";
 import { renderLogin, editNickname } from "./js/login.js";
@@ -40,9 +40,9 @@ for (const btn of document.querySelectorAll("[role=tab]")) {
 function renderAccount() {
   const box = $("#account");
   box.hidden = !state.profile;
-  if (!state.profile) return box.replaceChildren();
+  if (!state.profile) return fill(box);
   const { nickname, email } = state.profile;
-  box.replaceChildren(
+  fill(box,
     el("span", { class: "who", title: email }, nickname ?? email),
     el("button", { type: "button", class: "btn secondary", onclick: changeNickname }, nickname ? "Becenév" : "Becenév megadása"),
     el("button", { type: "button", class: "btn secondary ghost", onclick: () => logout() }, "Kilépés"),

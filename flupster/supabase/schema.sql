@@ -1,4 +1,4 @@
--- Flupster: felhasználók dalai, listái és a közös tagek.
+-- Flupster: közös dalkészlet, a felhasználók listái és a közös tagek.
 -- Futtatás: Supabase Dashboard → SQL Editor → beillesztés → Run. Újrafuttatható.
 --
 -- Hozzáférés: a böngésző nem éri el közvetlenül az adatbázist, csak a Netlify Functions
@@ -20,8 +20,10 @@ create table if not exists public.profiles (
 create unique index if not exists profiles_nickname_key on public.profiles (lower(nickname));
 
 -- ---- Dalok ----------------------------------------------------------------------------
--- A felhasználó dalkészlete; egy Spotify dal felhasználónként egyszer szerepel, és több
--- listán is rajta lehet. Az URL kanonikus alakja https://open.spotify.com/track/<spotify_id>.
+-- Közös dalkészlet: egy Spotify-dal a rendszerben egyszer szerepel, bárki listájára
+-- felkerülhet. Az owner_id a feltöltő: csak ő szerkesztheti a dal adatait (cím, előadó, év),
+-- és csak ő törölheti, ha más listáján nincs rajta. Tagelni bárki tagelheti.
+-- Az URL kanonikus alakja https://open.spotify.com/track/<spotify_id>.
 create table if not exists public.songs (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
@@ -34,7 +36,7 @@ create table if not exists public.songs (
     check (year_source in ('manual', 'musicbrainz', 'discogs')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  unique (owner_id, spotify_id)
+  unique (spotify_id)
 );
 
 -- ---- Közös tagek ------------------------------------------------------------------------
@@ -79,6 +81,35 @@ create table if not exists public.list_songs (
 );
 create index if not exists list_songs_song_idx on public.list_songs (song_id);
 
+-- Átállás a felhasználónkénti egyediségről (unique (owner_id, spotify_id)) a közös
+-- dalkészletre: az ismétlődő dalokból a legkorábban feltöltött marad, a többi listái és
+-- tagjei átkerülnek rá, utána törlődnek. Ha a régi megkötés már nincs meg, nem csinál semmit.
+do $$
+declare r record;
+begin
+  if exists (select 1 from pg_constraint where conname = 'songs_owner_id_spotify_id_key') then
+    for r in
+      select s.id as dup, k.id as keep
+      from public.songs s
+      cross join lateral (
+        select x.id from public.songs x where x.spotify_id = s.spotify_id
+        order by x.created_at, x.id limit 1
+      ) k
+      where k.id <> s.id
+    loop
+      insert into public.list_songs (list_id, song_id, position)
+        select ls.list_id, r.keep, ls.position from public.list_songs ls where ls.song_id = r.dup
+        on conflict (list_id, song_id) do nothing;
+      insert into public.song_tags (song_id, tag_id)
+        select r.keep, st.tag_id from public.song_tags st where st.song_id = r.dup
+        on conflict do nothing;
+      delete from public.songs where id = r.dup;
+    end loop;
+    alter table public.songs drop constraint songs_owner_id_spotify_id_key;
+  end if;
+end $$;
+create unique index if not exists songs_spotify_id_key on public.songs (spotify_id);
+
 -- ---- Verzió (updated_at) ----------------------------------------------------------------
 
 create or replace function public.songs_before_update() returns trigger
@@ -106,9 +137,10 @@ drop trigger if exists lists_before_update on public.lists;
 create trigger lists_before_update before update on public.lists
   for each row execute function public.lists_before_update();
 
--- Dal adatainak változása: minden lista, amin rajta van, új verziót kap.
+-- Dal adatainak változása: minden lista, amin rajta van, új verziót kap, a más felhasználóké
+-- is (ezért security definer: a lists táblát az RLS csak a saját sorokra engedné írni).
 create or replace function public.songs_touch_lists() returns trigger
-language plpgsql set search_path = '' as $$
+language plpgsql security definer set search_path = '' as $$
 begin
   update public.lists l set updated_at = now()
   where l.id in (
@@ -125,9 +157,10 @@ create trigger songs_touch_lists after update on public.songs
   referencing new table as new_rows old table as old_rows
   for each statement execute function public.songs_touch_lists();
 
--- Tag fel/le egy dalon: a dal listái új verziót kapnak (a lista JSON-ja a tageket is tartalmazza).
+-- Tag fel/le egy dalon: a dal listái új verziót kapnak (a lista JSON-ja a tageket is
+-- tartalmazza), a más felhasználóké is (security definer, mint fent).
 create or replace function public.song_tags_touch_lists() returns trigger
-language plpgsql set search_path = '' as $$
+language plpgsql security definer set search_path = '' as $$
 begin
   update public.lists l set updated_at = now()
   where l.id in (
@@ -203,9 +236,16 @@ create policy "own songs insert" on public.songs for insert to authenticated
 drop policy if exists "own songs update" on public.songs;
 create policy "own songs update" on public.songs for update to authenticated
   using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()));
+-- Törölni a feltöltő törölheti, és csak ha más felhasználó listáján nincs rajta.
 drop policy if exists "own songs delete" on public.songs;
 create policy "own songs delete" on public.songs for delete to authenticated
-  using (owner_id = (select auth.uid()));
+  using (
+    owner_id = (select auth.uid())
+    and not exists (
+      select 1 from public.list_songs ls join public.lists l on l.id = ls.list_id
+      where ls.song_id = songs.id and l.owner_id <> (select auth.uid())
+    )
+  );
 
 drop policy if exists "public read" on public.tags;
 create policy "public read" on public.tags for select to anon, authenticated using (true);
@@ -215,16 +255,13 @@ create policy "tags insert" on public.tags for insert to authenticated
 
 drop policy if exists "public read" on public.song_tags;
 create policy "public read" on public.song_tags for select to anon, authenticated using (true);
+-- Tagelni bármely dalt bárki tagelheti (a tagek közösek).
 drop policy if exists "own song tags insert" on public.song_tags;
-create policy "own song tags insert" on public.song_tags for insert to authenticated
-  with check (exists (
-    select 1 from public.songs s where s.id = song_id and s.owner_id = (select auth.uid())
-  ));
+drop policy if exists "song tags insert" on public.song_tags;
+create policy "song tags insert" on public.song_tags for insert to authenticated with check (true);
 drop policy if exists "own song tags delete" on public.song_tags;
-create policy "own song tags delete" on public.song_tags for delete to authenticated
-  using (exists (
-    select 1 from public.songs s where s.id = song_id and s.owner_id = (select auth.uid())
-  ));
+drop policy if exists "song tags delete" on public.song_tags;
+create policy "song tags delete" on public.song_tags for delete to authenticated using (true);
 
 drop policy if exists "public read" on public.lists;
 create policy "public read" on public.lists for select to anon, authenticated using (true);
@@ -238,14 +275,13 @@ drop policy if exists "own lists delete" on public.lists;
 create policy "own lists delete" on public.lists for delete to authenticated
   using (owner_id = (select auth.uid()));
 
--- Listára csak saját dal kerülhet, és csak saját listára.
+-- Saját listára bármely dal (a közös készletből) felkerülhet.
 drop policy if exists "public read" on public.list_songs;
 create policy "public read" on public.list_songs for select to anon, authenticated using (true);
 drop policy if exists "own list songs insert" on public.list_songs;
 create policy "own list songs insert" on public.list_songs for insert to authenticated
   with check (
     exists (select 1 from public.lists l where l.id = list_id and l.owner_id = (select auth.uid()))
-    and exists (select 1 from public.songs s where s.id = song_id and s.owner_id = (select auth.uid()))
   );
 drop policy if exists "own list songs delete" on public.list_songs;
 create policy "own list songs delete" on public.list_songs for delete to authenticated

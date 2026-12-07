@@ -132,16 +132,50 @@ test("dalok: mentés, ismétlés kihagyása vagy frissítése, tagek, szerkeszt�
   assert.equal((await call("GET", "/api/songs", { token: t })).body.songs.length, 1);
 });
 
-test("más dalát nem lehet szerkeszteni, törölni, listára tenni", async () => {
-  const { call, login } = setup();
-  const a = await login("a@x.hu");
+test("közös dalkészlet: más dalát látni, tagelni, listára tenni lehet; adatát módosítani, törölni nem", async () => {
+  const { call, login, clock } = setup();
+  const a = await login("a@x.hu", "Anna");
   const b = await login("b@x.hu");
   await call("POST", "/api/songs", { token: a, body: { songs: [song(ID1)] } });
-  const [mine] = (await call("GET", "/api/songs", { token: a })).body.songs;
-  assert.equal((await call("PATCH", `/api/songs/${mine.id}`, { token: b, body: { title: "X" } })).status, 404);
-  assert.equal((await call("POST", "/api/songs/delete", { token: b, body: { ids: [mine.id] } })).body.deleted, 0);
-  assert.equal((await call("POST", "/api/my/lists", { token: b, body: { name: "Lopott", songIds: [mine.id] } })).status, 422);
-  assert.equal((await call("GET", "/api/songs", { token: b })).body.songs.length, 0);
+  const [shared] = (await call("GET", "/api/songs", { token: b })).body.songs;
+  assert.deepEqual(
+    (({ mine, owner, usedByOthers, listIds }) => ({ mine, owner, usedByOthers, listIds }))(shared),
+    { mine: false, owner: "Anna", usedByOthers: false, listIds: [] },
+  );
+
+  const forbidden = await call("PATCH", `/api/songs/${shared.id}`, { token: b, body: { title: "X" } });
+  assert.equal(forbidden.status, 403);
+  assert.match(forbidden.body.error, /feltöltője/);
+  assert.equal((await call("PATCH", `/api/songs/${shared.id}`, { token: b, body: { tags: ["Rock"] } })).status, 200);
+  await call("POST", "/api/songs/tags", { token: b, body: { ids: [shared.id], add: ["80s"] } });
+  assert.deepEqual((await call("GET", "/api/songs", { token: a })).body.songs[0].tags, ["80s", "rock"]);
+
+  // Ugyanaz a dal újra feltöltve: nem lesz belőle második, és a más adatát nem írja felül.
+  for (const onExisting of ["skip", "update"]) {
+    const r = await call("POST", "/api/songs", { token: b, body: { songs: [song(ID1, { title: "Más cím" })], onExisting } });
+    assert.deepEqual([r.body.created, r.body.updated, r.body.skipped, r.body.others], [0, 0, 1, 1], onExisting);
+    assert.equal(r.body.idBySpotifyId[ID1], shared.id);
+  }
+  assert.equal((await call("GET", "/api/songs", { token: b })).body.songs.length, 1);
+  assert.equal((await call("GET", "/api/songs", { token: a })).body.songs[0].title, "T 4uL");
+
+  const { list } = (await call("POST", "/api/my/lists", { token: b, body: { name: "Közös", songIds: [shared.id] } })).body;
+  assert.ok(list);
+  assert.deepEqual((await call("GET", "/api/songs", { token: b })).body.songs[0].listIds, [list.id]);
+  assert.equal((await call("GET", "/api/songs", { token: a })).body.songs[0].usedByOthers, true);
+
+  // A feltöltő javítása a más listáját is új verzióra emeli.
+  clock.now = new Date(clock.now.getTime() + 60_000);
+  assert.equal((await call("PATCH", `/api/songs/${shared.id}`, { token: a, body: { title: "Javított" } })).status, 200);
+  const detail = (await call("GET", "/api/lists/kozos")).body;
+  assert.equal(detail.uploadedAt, clock.now.toISOString());
+  assert.equal(detail.songs[0].title, "Javított");
+
+  assert.equal((await call("POST", "/api/songs/delete", { token: b, body: { ids: [shared.id] } })).body.deleted, 0, "nem a feltöltő");
+  assert.equal((await call("POST", "/api/songs/delete", { token: a, body: { ids: [shared.id] } })).body.deleted, 0, "más listáján van");
+  await call("PATCH", `/api/my/lists/${list.id}`, { token: b, body: { songIds: [] } });
+  assert.equal((await call("POST", "/api/songs/delete", { token: a, body: { ids: [shared.id] } })).body.deleted, 1);
+  assert.equal((await call("POST", "/api/my/lists", { token: b, body: { name: "Üres", songIds: [shared.id] } })).status, 422, "törölt dal");
 });
 
 test("listák: létrehozás egyedi sluggal, nyilvános katalógus készítővel, dalszámmal, tagekkel", async () => {
@@ -150,8 +184,8 @@ test("listák: létrehozás egyedi sluggal, nyilvános katalógus készítővel,
   const b = await login("b@x.hu");
   await call("POST", "/api/songs", { token: a, body: { songs: [song(ID1, { tags: ["rock", "80s"] }), song(ID2, { tags: ["rock"] })] } });
   await call("POST", "/api/songs", { token: b, body: { songs: [song(ID3)] } });
-  const aSongs = (await call("GET", "/api/songs", { token: a })).body.songs;
-  const bSongs = (await call("GET", "/api/songs", { token: b })).body.songs;
+  const aSongs = (await call("GET", "/api/songs", { token: a })).body.songs.filter((s) => s.mine);
+  const bSongs = (await call("GET", "/api/songs", { token: b })).body.songs.filter((s) => s.mine);
 
   const la = await call("POST", "/api/my/lists", { token: a, body: { name: "80-as évek", songIds: [aSongs[1].id, aSongs[0].id] } });
   assert.equal(la.status, 201);

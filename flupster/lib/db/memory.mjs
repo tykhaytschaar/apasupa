@@ -1,6 +1,7 @@
 // Memóriabeli adatréteg a helyi fejlesztéshez (npm run dev) és a tesztekhez. Ugyanazt a
 // felületet adja, mint a Supabase-es (supabase.mjs), és ugyanúgy viselkedik: a verziózás
-// (updatedAt) a supabase/schema.sql triggereit, a jogosultság az RLS-t utánozza.
+// (updatedAt) a supabase/schema.sql triggereit, a jogosultság az RLS-t utánozza (közös
+// dalkészlet: adatot a feltöltő módosít, tagelni és listára tenni bárki bármely dalt).
 
 import { randomBytes, randomUUID } from "node:crypto";
 import { DbError } from "./errors.mjs";
@@ -132,6 +133,8 @@ export function memoryDb({ now = () => new Date(), onCode = () => {}, fixedCode 
       const s = songs.get(id);
       return s && s.ownerId === uid ? s : null;
     };
+    // Más felhasználó listáján rajta van-e (akkor a feltöltő sem törölheti).
+    const usedByOthers = (id) => [...lists.values()].some((l) => l.ownerId !== uid && l.songIds.includes(id));
     const ownList = (id) => {
       const l = lists.get(id);
       return l && l.ownerId === uid ? l : null;
@@ -144,7 +147,10 @@ export function memoryDb({ now = () => new Date(), onCode = () => {}, fixedCode 
       releaseYear: s.releaseYear,
       yearSource: s.yearSource,
       tags: tagsOf(s.id),
-      listIds: [...lists.values()].filter((l) => l.songIds.includes(s.id)).map((l) => l.id),
+      mine: s.ownerId === uid,
+      owner: nicknameOf(s.ownerId),
+      usedByOthers: usedByOthers(s.id),
+      listIds: [...lists.values()].filter((l) => l.ownerId === uid && l.songIds.includes(s.id)).map((l) => l.id),
       createdAt: s.createdAt,
       updatedAt: s.updatedAt,
     });
@@ -180,13 +186,13 @@ export function memoryDb({ now = () => new Date(), onCode = () => {}, fixedCode 
         return { email: session.user.email, nickname: nickname || null };
       },
       async songs() {
-        return [...songs.values()].filter((s) => s.ownerId === uid).map(songView);
+        return [...songs.values()].map(songView);
       },
       async saveSongs(items, { onExisting = "skip" } = {}) {
-        const result = { created: [], updated: [], skipped: [], idBySpotifyId: {} };
+        const result = { created: [], updated: [], skipped: [], others: [], idBySpotifyId: {} };
         const at = iso();
         for (const item of items) {
-          let s = [...songs.values()].find((x) => x.ownerId === uid && x.spotifyId === item.spotifyId);
+          let s = [...songs.values()].find((x) => x.spotifyId === item.spotifyId);
           if (!s) {
             s = {
               id: randomUUID(), ownerId: uid, spotifyId: item.spotifyId, title: item.title, artist: item.artist,
@@ -194,6 +200,10 @@ export function memoryDb({ now = () => new Date(), onCode = () => {}, fixedCode 
             };
             songs.set(s.id, s);
             result.created.push(s.id);
+          } else if (s.ownerId !== uid) {
+            // Más töltötte fel: az adatait csak ő módosíthatja.
+            result.skipped.push(s.id);
+            result.others.push(s.id);
           } else if (onExisting === "update") {
             const changed = s.title !== item.title || s.artist !== item.artist || s.releaseYear !== item.releaseYear;
             Object.assign(s, {
@@ -213,15 +223,19 @@ export function memoryDb({ now = () => new Date(), onCode = () => {}, fixedCode 
         return result;
       },
       async updateSong(id, patch) {
+        if (!songs.has(id)) return false;
         const s = own(id);
-        if (!s) return false;
+        if (!s) {
+          if (Object.keys(patch).length) throw new DbError("forbidden", "Ennek a dalnak az adatait csak a feltöltője módosíthatja.");
+          return true;
+        }
         const changed = ["title", "artist", "releaseYear"].some((k) => k in patch && patch[k] !== s[k]);
         Object.assign(s, patch, { updatedAt: iso() });
         if (changed) touchListsOfSongs([id]);
         return true;
       },
       async deleteSongs(ids) {
-        const mine = ids.filter((id) => own(id));
+        const mine = ids.filter((id) => own(id) && !usedByOthers(id));
         const set = new Set(mine);
         touchListsOfSongs(mine);
         for (const l of lists.values()) l.songIds = l.songIds.filter((id) => !set.has(id));
@@ -237,11 +251,11 @@ export function memoryDb({ now = () => new Date(), onCode = () => {}, fixedCode 
         return { created: true };
       },
       async addTags(ids, names) {
-        addTagsTo(ids.filter((id) => own(id)), names);
+        addTagsTo(ids.filter((id) => songs.has(id)), names);
       },
       async removeTags(ids, names) {
         const changed = [];
-        for (const id of ids.filter((x) => own(x))) {
+        for (const id of ids.filter((x) => songs.has(x))) {
           const set = songTags.get(id);
           if (!set) continue;
           const before = set.size;
@@ -251,7 +265,7 @@ export function memoryDb({ now = () => new Date(), onCode = () => {}, fixedCode 
         touchListsOfSongs(changed);
       },
       async setSongTags(id, names) {
-        if (!own(id)) return;
+        if (!songs.has(id)) return;
         const before = tagsOf(id).join("\n");
         ensureTags(names, uid);
         songTags.set(id, new Set(names));
@@ -265,7 +279,7 @@ export function memoryDb({ now = () => new Date(), onCode = () => {}, fixedCode 
       },
       async createList({ name, slug, songIds }) {
         if (await this.slugTaken(slug)) throw new DbError("conflict", "A lista azonosítója foglalt.");
-        if (!songIds.every((id) => own(id))) throw new DbError("invalid", "A listán csak saját dal lehet.");
+        if (!songIds.every((id) => songs.has(id))) throw new DbError("invalid", "Ismeretlen dal a listán.");
         const at = iso();
         const l = { id: randomUUID(), ownerId: uid, slug, name, songIds: [...songIds], createdAt: at, updatedAt: at };
         lists.set(l.id, l);
@@ -274,8 +288,8 @@ export function memoryDb({ now = () => new Date(), onCode = () => {}, fixedCode 
       async updateList(id, { name, songIds }) {
         const l = ownList(id);
         if (!l) return null;
-        if (songIds && !songIds.every((sid) => own(sid))) {
-          throw new DbError("invalid", "A listán csak saját dal lehet.");
+        if (songIds && !songIds.every((sid) => songs.has(sid))) {
+          throw new DbError("invalid", "Ismeretlen dal a listán.");
         }
         if (name !== undefined && name !== l.name) {
           l.name = name;

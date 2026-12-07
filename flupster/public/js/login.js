@@ -1,7 +1,7 @@
 // Belépés e-maillel: captcha → kód kérése → kód beírása. Jelszó nincs; az első belépés
 // egyben a regisztráció. Belépés után, ha még nincs becenév, felajánljuk a megadását.
 
-import { el, $, modal } from "./dom.js";
+import { el, $, modal, fill } from "./dom.js";
 import { publicApi, setSession } from "./client.js";
 
 let captcha = { token: null, widgetId: null, loading: null };
@@ -46,7 +46,7 @@ export function renderLogin(container, { onLoggedIn }) {
     ),
   );
 
-  container.replaceChildren(
+  fill(container,
     el("p", { class: "lead small" }, "Jelszó nincs: megadod az e-mail címed, és a levélben kapott kóddal belépsz. Az első belépés egyben a regisztráció."),
     stepEmail, stepCode, error, status,
   );
@@ -70,6 +70,7 @@ export function renderLogin(container, { onLoggedIn }) {
       captcha.widgetId = window.turnstile.render(captchaBox, {
         sitekey: siteKey,
         language: "hu",
+        theme: "dark", // az oldal mindig sötét (mint az app)
         callback: (t) => {
           captcha.token = t;
           updateSend();

@@ -1,7 +1,7 @@
 // „Összes lista”: a nyilvános katalógus (amit az app is lát) készítővel, dalszámmal és
 // tagekkel, szűrhetően. Belépés nélkül is működik.
 
-import { el, formatTime } from "./dom.js";
+import { el, formatTime, fill } from "./dom.js";
 import { publicApi } from "./client.js";
 import { tagChips } from "./tagpicker.js";
 import { filterLists, NO_OWNER } from "../lib/filter.js";
@@ -13,7 +13,7 @@ export function renderCatalog(container) {
   const ul = el("ul", { class: "cards" }, el("li", { class: "hint" }, "Betöltés…"));
   let lists = [];
 
-  container.replaceChildren(
+  fill(container,
     el("div", { class: "toolbar" }, q, owner, tag,
       el("button", { class: "btn secondary", type: "button", onclick: () => load() }, "Frissítés")),
     ul,
@@ -26,15 +26,15 @@ export function renderCatalog(container) {
     const keep = (sel, values) => (values.includes(sel.value) ? sel.value : "");
     const o = keep(owner, owners);
     const t = keep(tag, tags);
-    owner.replaceChildren(el("option", { value: "" }, "Minden készítő"), owners.map((n) => el("option", { value: n }, n === NO_OWNER ? "(becenév nélkül)" : n)));
-    tag.replaceChildren(el("option", { value: "" }, "Minden tag"), tags.map((n) => el("option", { value: n }, n)));
+    fill(owner, el("option", { value: "" }, "Minden készítő"), owners.map((n) => el("option", { value: n }, n === NO_OWNER ? "(becenév nélkül)" : n)));
+    fill(tag, el("option", { value: "" }, "Minden tag"), tags.map((n) => el("option", { value: n }, n)));
     owner.value = o;
     tag.value = t;
   }
 
   function render() {
     const shown = filterLists(lists, { q: q.value, owner: owner.value || null, tag: tag.value || null });
-    ul.replaceChildren(
+    fill(ul,
       ...(shown.length
         ? shown.map((l) =>
             el("li", { class: "card" },
@@ -55,7 +55,7 @@ export function renderCatalog(container) {
       renderSelects();
       render();
     } catch (err) {
-      ul.replaceChildren(el("li", { class: "hint" }, `A listák nem tölthetők be (${err.message}).`));
+      fill(ul, el("li", { class: "hint" }, `A listák nem tölthetők be (${err.message}).`));
     }
   }
 

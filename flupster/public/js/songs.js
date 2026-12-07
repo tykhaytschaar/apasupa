@@ -1,7 +1,8 @@
-// „Dalaim”: a felhasználó dalai szűrővel, rendezéssel, tömeges műveletekkel, és a dal
-// szerkesztő/felvevő ablaka (Spotify-egyeztetés, évkeresés, tagek, listák).
+// „Dalok”: a közös dalkészlet szűrővel, rendezéssel, tömeges műveletekkel, és a dal
+// szerkesztő/felvevő ablaka (Spotify-egyeztetés, évkeresés, tagek, listák). Egy dal adatait
+// (cím, előadó, év) csak a feltöltője módosíthatja; tagelni és listára tenni bárki bármelyiket.
 
-import { el, modal, confirmDialog, promptDialog, toast } from "./dom.js";
+import { el, modal, confirmDialog, promptDialog, toast, fill } from "./dom.js";
 import { api } from "./client.js";
 import { state, subscribe, reloadSongsAndLists, songById } from "./store.js";
 import { tagPicker, tagChips } from "./tagpicker.js";
@@ -11,12 +12,15 @@ import { spotifyTrackId, validateName, validateSong } from "../lib/songs.js";
 import { compareWithSpotify } from "../lib/match.js";
 
 const view = {
-  filter: { q: "", from: "", to: "", tag: "", listId: "" },
+  filter: { q: "", from: "", to: "", tag: "", listId: "", mine: false },
   sort: { key: "createdAt", dir: -1 },
   selected: new Set(),
 };
 
 const trackUrl = (s) => `https://open.spotify.com/track/${s.spotifyId}`;
+const uploader = (s) => (s.mine ? "te" : s.owner ?? "(becenév nélkül)");
+// Törölni csak a saját, más listáján nem szereplő dalt lehet (az adatbázis is így engedi).
+const deletable = (s) => s.mine && !s.usedByOthers;
 
 // ---- Nézet -------------------------------------------------------------------------------
 
@@ -26,6 +30,11 @@ export function renderSongs(container) {
   const to = el("input", { type: "text", inputmode: "numeric", maxlength: 4, placeholder: "ig", class: "year-input", "aria-label": "Évig" });
   const tag = el("select", { "aria-label": "Tag" });
   const list = el("select", { "aria-label": "Lista" });
+  const mineBox = el("input", { type: "checkbox" });
+  mineBox.addEventListener("change", () => {
+    view.filter.mine = mineBox.checked;
+    render();
+  });
   const summary = el("p", { class: "hint", role: "status" });
   const bulk = el("div", { class: "bulk", hidden: true });
   const tbody = el("tbody");
@@ -47,13 +56,14 @@ export function renderSongs(container) {
   bindFilter(tag, "tag");
   bindFilter(list, "listId");
 
-  container.replaceChildren(
+  fill(container,
     el("div", { class: "toolbar" },
       el("button", { class: "btn", type: "button", onclick: () => openSongEditor() }, "+ Új dal"),
       q,
       el("span", { class: "year-range" }, "Év:", from, "–", to),
       tag,
       list,
+      el("label", { class: "check toggle" }, mineBox, "Csak a saját feltöltéseim"),
       el("button", { class: "btn secondary", type: "button", onclick: clearFilters }, "Szűrők törlése"),
     ),
     summary,
@@ -64,7 +74,8 @@ export function renderSongs(container) {
           el("th", { class: "pick" }, allBox),
           headers.map((h) => h.th),
           el("th", {}, "Tagek"),
-          el("th", {}, "Listák"),
+          el("th", {}, "Listáim"),
+          el("th", {}, "Feltöltő"),
           el("th", {}, el("span", { class: "sr-only" }, "Műveletek")),
         )),
         tbody,
@@ -73,8 +84,9 @@ export function renderSongs(container) {
   );
 
   function clearFilters() {
-    view.filter = { q: "", from: "", to: "", tag: "", listId: "" };
+    view.filter = { q: "", from: "", to: "", tag: "", listId: "", mine: false };
     for (const i of [q, from, to, tag, list]) i.value = "";
+    mineBox.checked = false;
     render();
   }
 
@@ -93,13 +105,13 @@ export function renderSongs(container) {
 
   function renderSelects() {
     const usedTags = [...new Set(state.songs.flatMap((s) => s.tags))].sort((a, b) => a.localeCompare(b, "hu"));
-    tag.replaceChildren(
+    fill(tag,
       el("option", { value: "" }, "Minden tag"),
       el("option", { value: NO_TAG }, "Tag nélkül"),
       usedTags.map((t) => el("option", { value: t }, t)),
     );
     tag.value = usedTags.includes(view.filter.tag) || view.filter.tag === NO_TAG ? view.filter.tag : "";
-    list.replaceChildren(
+    fill(list,
       el("option", { value: "" }, "Minden lista"),
       el("option", { value: NO_LIST }, "Egyik listán sem"),
       state.lists.map((l) => el("option", { value: l.id }, l.name)),
@@ -121,8 +133,8 @@ export function renderSongs(container) {
     const listName = new Map(state.lists.map((l) => [l.id, l.name]));
     summary.textContent = state.songs.length
       ? `${rows.length} / ${state.songs.length} dal`
-      : "Még nincs dalod. Vegyél fel egyet az „Új dal” gombbal, vagy importálj táblázatból.";
-    tbody.replaceChildren(
+      : "Még nincs dal. Vegyél fel egyet az „Új dal” gombbal, vagy importálj táblázatból.";
+    fill(tbody,
       ...rows.map((s) =>
         el("tr", { class: view.selected.has(s.id) ? "selected" : "" },
           el("td", { class: "pick" },
@@ -141,7 +153,8 @@ export function renderSongs(container) {
           el("td", { class: "year" }, String(s.releaseYear), s.yearSource !== "manual" ? el("span", { class: "badge", title: `Forrás: ${sourceLabel(s.yearSource)}` }, s.yearSource === "musicbrainz" ? "MB" : "DC") : null),
           el("td", {}, tagChips(s.tags)),
           el("td", { class: "meta" }, s.listIds.map((id) => listName.get(id)).filter(Boolean).join(", ")),
-          el("td", {}, el("button", { type: "button", class: "btn secondary", onclick: () => openSongEditor(s) }, "Szerkesztés")),
+          el("td", { class: "meta" }, uploader(s)),
+          el("td", {}, el("button", { type: "button", class: "btn secondary", onclick: () => openSongEditor(s) }, s.mine ? "Szerkesztés" : "Megnyitás")),
         ),
       ),
     );
@@ -155,7 +168,7 @@ export function renderSongs(container) {
     const ids = [...view.selected];
     bulk.hidden = ids.length === 0;
     if (!ids.length) return;
-    bulk.replaceChildren(
+    fill(bulk,
       el("strong", {}, `${ids.length} kijelölve`),
       el("button", { type: "button", class: "btn secondary", onclick: () => bulkAddTags(ids) }, "Tag hozzáadása"),
       el("button", { type: "button", class: "btn secondary", onclick: () => bulkRemoveTags(ids) }, "Tag levétele"),
@@ -248,18 +261,31 @@ async function bulkNewList(ids) {
 }
 
 async function bulkDelete(ids) {
-  const onLists = ids.filter((id) => songById(id)?.listIds.length).length;
-  const ok = await confirmDialog(
-    `${ids.length} dal törlése.${onLists ? ` Ebből ${onLists} listán is szerepel, onnan is lekerül.` : ""} Nem vonható vissza.`,
+  const songs = ids.map(songById).filter(Boolean);
+  const ok = songs.filter(deletable);
+  const notMine = songs.filter((s) => !s.mine).length;
+  const used = songs.filter((s) => s.mine && s.usedByOthers).length;
+  const skipped = [
+    notMine ? `${notMine} dalt más töltött fel` : null,
+    used ? `${used} saját dalod más listáján is szerepel` : null,
+  ].filter(Boolean).join(", ");
+  if (!ok.length) return toast(`Ezek közül egyik sem törölhető: ${skipped}. Törölni csak a saját, más listáján nem szereplő dalt lehet.`, "error");
+  const onLists = ok.filter((s) => s.listIds.length).length;
+  const confirmed = await confirmDialog(
+    `${ok.length} dal törlése a közös dalok közül.${onLists ? ` Ebből ${onLists} a listáidon is szerepel, onnan is lekerül.` : ""}${skipped ? ` Kimarad: ${skipped}.` : ""} Nem vonható vissza.`,
     { okLabel: "Törlés", danger: true },
   );
-  if (!ok) return;
-  await withBusy(() => api("/api/songs/delete", { method: "POST", body: { ids } }), `${ids.length} dal törölve.`);
-  for (const id of ids) view.selected.delete(id);
+  if (!confirmed) return;
+  const okIds = ok.map((s) => s.id);
+  await withBusy(() => api("/api/songs/delete", { method: "POST", body: { ids: okIds } }), `${okIds.length} dal törölve.`);
+  for (const id of okIds) view.selected.delete(id);
 }
 
 async function bulkCheck(ids) {
-  const songs = ids.map(songById).filter(Boolean);
+  const all = ids.map(songById).filter(Boolean);
+  const songs = all.filter((s) => s.mine);
+  if (!songs.length) return toast("A kijelöltek közül egyiket sem te töltötted fel: az adataikat csak a feltöltőjük javíthatja.", "error");
+  if (songs.length < all.length) toast(`${all.length - songs.length} dalt más töltött fel, azokat kihagyom.`);
   const items = songs.map((s) => ({ key: s.id, url: trackUrl(s), title: s.title, artist: s.artist, releaseYear: s.releaseYear }));
   const decisions = await runChecks(items, { title: `Ellenőrzés (${items.length} dal)` });
   if (!decisions?.size) return;
@@ -273,11 +299,13 @@ async function bulkCheck(ids) {
 /** Új dal felvétele (song nélkül) vagy meglévő szerkesztése. */
 export async function openSongEditor(song = null) {
   const isNew = !song;
+  // Más feltöltötte: a cím, előadó és év csak olvasható; a tagek és a listák szerkeszthetők.
+  const readOnly = !isNew && !song.mine;
   const input = (props) => el("input", { type: "text", autocomplete: "off", ...props });
   const url = input({ type: "url", value: song ? trackUrl(song) : "", disabled: !isNew, placeholder: "https://open.spotify.com/track/…" });
-  const title = input({ value: song?.title ?? "", maxlength: 300 });
-  const artist = input({ value: song?.artist ?? "", maxlength: 300 });
-  const year = input({ value: song ? String(song.releaseYear) : "", inputmode: "numeric", maxlength: 4, class: "year-input" });
+  const title = input({ value: song?.title ?? "", maxlength: 300, disabled: readOnly });
+  const artist = input({ value: song?.artist ?? "", maxlength: 300, disabled: readOnly });
+  const year = input({ value: song ? String(song.releaseYear) : "", inputmode: "numeric", maxlength: 4, class: "year-input", disabled: readOnly });
   const spotifyBox = el("div", { class: "lookup", "aria-live": "polite" });
   const yearBox = el("div", { class: "lookup", "aria-live": "polite" });
   const picker = tagPicker({ value: song?.tags ?? [] });
@@ -288,7 +316,7 @@ export async function openSongEditor(song = null) {
   let spotify = null; // a link Spotify-adatai
   let keepMine = false; // eltérésnél a felhasználó a saját adatát választotta
 
-  const set = (box, kind, ...content) => box.replaceChildren(content.length ? el("div", { class: `box ${kind}` }, content) : "");
+  const set = (box, kind, ...content) => fill(box, content.length ? el("div", { class: `box ${kind}` }, content) : "");
 
   function renderSpotify() {
     if (!spotify) return;
@@ -330,7 +358,8 @@ export async function openSongEditor(song = null) {
     const existing = isNew && state.songs.find((s) => s.spotifyId === id);
     if (existing) {
       return set(spotifyBox, "warn",
-        el("p", {}, `Ez a dal már megvan a dalaid között: „${existing.title}” – ${existing.artist} (${existing.releaseYear}).`),
+        el("p", {}, `Ez a dal már megvan a közös dalok között: „${existing.title}” – ${existing.artist} (${existing.releaseYear}), feltöltötte: ${uploader(existing)}.`),
+        el("p", {}, "Megnyitva tagelheted és a listáidra teheted."),
         el("button", { type: "button", class: "btn secondary", onclick: () => { dialogRef?.close(); openSongEditor(existing); } }, "Megnyitás"),
       );
     }
@@ -402,6 +431,10 @@ export async function openSongEditor(song = null) {
   });
 
   const body = [
+    readOnly
+      ? el("div", { class: "box info" },
+          el("p", {}, `Ezt a dalt ${song.owner ? `${song.owner} töltötte fel` : "más töltötte fel"}: a címét, előadóját és évét csak ő módosíthatja. Tagelni és a listáidra tenni te is tudod.`))
+      : null,
     el("label", { class: "field" }, el("span", {}, "Spotify link"), url),
     spotifyBox,
     el("div", { class: "grid2" },
@@ -412,7 +445,7 @@ export async function openSongEditor(song = null) {
       el("label", { for: "song-year" }, el("strong", {}, "Megjelenés éve")),
       el("div", { class: "copy-row" },
         Object.assign(year, { id: "song-year" }),
-        el("button", { type: "button", class: "btn secondary", onclick: findYear }, "Eredeti év keresése"),
+        el("button", { type: "button", class: "btn secondary", onclick: findYear, disabled: readOnly }, "Eredeti év keresése"),
       ),
     ),
     yearBox,
@@ -425,7 +458,7 @@ export async function openSongEditor(song = null) {
 
   let saved = false;
   const r = await modal({
-    title: isNew ? "Új dal" : "Dal szerkesztése",
+    title: isNew ? "Új dal" : readOnly ? "Dal" : "Dal szerkesztése",
     wide: true,
     body,
     buttons: [
@@ -455,8 +488,8 @@ export async function openSongEditor(song = null) {
     },
     onOpen: (d) => {
       dialogRef = d;
-      (isNew ? url : title).focus();
-      if (!isNew) checkUrl();
+      (isNew ? url : readOnly ? picker.node.querySelector("input") ?? title : title).focus();
+      if (!isNew && !readOnly) checkUrl();
     },
   });
 
@@ -468,8 +501,10 @@ export async function openSongEditor(song = null) {
         method: "POST",
         body: { songs: [{ url: valid.url, title: valid.title, artist: valid.artist, releaseYear: valid.releaseYear, tags: valid.tags, yearSource }] },
       });
-      if (res.skipped) throw new Error("Ez a dal már megvan a dalaid között.");
+      if (res.skipped) throw new Error("Ez a dal már megvan a közös dalok között.");
       id = res.idBySpotifyId[valid.spotifyId];
+    } else if (readOnly) {
+      await api(`/api/songs/${id}`, { method: "PATCH", body: { tags: valid.tags } });
     } else {
       await api(`/api/songs/${id}`, {
         method: "PATCH",

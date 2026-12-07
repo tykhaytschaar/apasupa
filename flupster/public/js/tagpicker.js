@@ -1,7 +1,7 @@
 // Tagválasztó: a közös tagek közül ajánl (datalist), új tagnál pedig rákérdez, ha nagyon
 // hasonló tag már létezik („hiphop” → „hip-hop”?).
 
-import { el } from "./dom.js";
+import { el, fill } from "./dom.js";
 import { findSimilarTags, normalizeTag, validateTag, MAX_TAGS_PER_SONG } from "../lib/tags.js";
 import { tagNames } from "./store.js";
 
@@ -12,7 +12,7 @@ export function updateTagDatalist() {
     list = el("datalist", { id: "tag-options" });
     document.body.append(list);
   }
-  list.replaceChildren(...tagNames().map((t) => el("option", { value: t })));
+  fill(list, ...tagNames().map((t) => el("option", { value: t })));
 }
 
 /**
@@ -35,7 +35,7 @@ export function tagPicker({ value = [], onChange, label = "Tagek" } = {}) {
 
   function render() {
     const k = known();
-    chips.replaceChildren(
+    fill(chips,
       ...tags.map((t) =>
         el("span", { class: k.has(t) ? "chip" : "chip new", title: k.has(t) ? t : `${t} (új tag)` },
           t,
@@ -53,7 +53,7 @@ export function tagPicker({ value = [], onChange, label = "Tagek" } = {}) {
   const remove = (t) => set(tags.filter((x) => x !== t));
 
   function add(tag) {
-    help.replaceChildren();
+    fill(help);
     input.value = "";
     if (tags.includes(tag)) return;
     if (tags.length >= MAX_TAGS_PER_SONG) {
@@ -65,7 +65,7 @@ export function tagPicker({ value = [], onChange, label = "Tagek" } = {}) {
 
   /** A beírt szöveg feldolgozása; hasonló meglévő tagnél választást kínál. */
   function tryAdd(raw) {
-    help.replaceChildren();
+    fill(help);
     if (!raw.trim()) return;
     const { tag, error } = validateTag(raw);
     if (error) {

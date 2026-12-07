@@ -2,7 +2,7 @@
 // ha kéri, lista is lesz belőlük. Az új tageknél rákérdez a nagyon hasonló meglévőkre,
 // és lehet Spotify- és évellenőrzést futtatni feltöltés előtt.
 
-import { el, append, toast } from "./dom.js";
+import { el, append, toast, fill } from "./dom.js";
 import { api } from "./client.js";
 import { state, reloadSongsAndLists, tagNames } from "./store.js";
 import { runChecks } from "./checks.js";
@@ -39,7 +39,7 @@ export function renderImport(container) {
   let tagMap = new Map();
   let checked = 0;
 
-  container.replaceChildren(
+  fill(container,
     el("label", { class: "field" }, el("span", {}, "Fájl (.xlsx, .xls vagy .csv)"), fileInput),
     el("details", { class: "format" },
       el("summary", {}, "Milyen legyen a táblázat?"),
@@ -66,7 +66,7 @@ export function renderImport(container) {
     parsed = null;
     tagMap = new Map();
     checked = 0;
-    result.replaceChildren();
+    fill(result);
     if (!file) return render();
     if (file.size > MAX_FILE_BYTES) {
       parsed = { fileName: file.name, songs: [], rowErrors: [], duplicates: [], headerErrors: ["A fájl túl nagy (max. 5 MB)."] };
@@ -82,7 +82,7 @@ export function renderImport(container) {
   }
 
   function render() {
-    report.replaceChildren();
+    fill(report);
     options.hidden = true;
     if (!parsed) return;
     const p = parsed;
@@ -110,12 +110,17 @@ export function renderImport(container) {
     }
     if (!p.songs.length) return;
 
-    const mine = new Set(state.songs.map((s) => s.spotifyId));
-    const existing = p.songs.filter((s) => mine.has(s.spotifyId)).length;
-    append(report, 
+    // A közös készletben már meglévők: a sajátot frissítheti, a másét nem (az csak listára kerülhet).
+    const known = new Map(state.songs.map((s) => [s.spotifyId, s]));
+    const existing = {
+      mine: p.songs.filter((s) => known.get(s.spotifyId)?.mine).length,
+      others: p.songs.filter((s) => known.has(s.spotifyId) && !known.get(s.spotifyId).mine).length,
+    };
+    const total = existing.mine + existing.others;
+    append(report,
       el("div", { class: "box ok" },
         el("p", {}, el("strong", {}, `${p.songs.length} dal rendben`),
-          existing ? `, ebből ${existing} már megvan a dalaid között.` : ".",
+          total ? `, ebből ${total} már megvan a közös dalok között${existing.others ? ` (${existing.others} dalt más töltött fel)` : ""}.` : ".",
           checked ? ` ${checked} javaslat átvéve az ellenőrzésből.` : ""),
       ),
       el("div", { class: "table-scroll" },
@@ -164,7 +169,7 @@ export function renderImport(container) {
     const uploadBtn = el("button", { class: "btn", type: "button" },
       parsed.rowErrors.length ? `Feltöltés (${parsed.rowErrors.length} hibás sor nélkül)` : "Feltöltés");
 
-    options.replaceChildren(
+    fill(options,
       asking.length
         ? el("div", { class: "box warn" },
             el("p", {}, el("strong", {}, "Hasonló tagek. "), "Ezek a tagek még nincsenek a közös tagek között, de nagyon hasonlítanak egy meglévőre. Melyiket használjuk?"),
@@ -174,12 +179,15 @@ export function renderImport(container) {
       newTags.length > asking.length
         ? el("p", { class: "hint" }, `Új tagek, amik feltöltéskor létrejönnek: ${tagRows.filter((r) => !r.similar.length).map((r) => r.t).join(", ")}.`)
         : null,
-      existing
+      existing.mine
         ? el("fieldset", { class: "field" },
-            el("legend", {}, el("strong", {}, "A már meglévő dalok")),
+            el("legend", {}, el("strong", {}, `Az általad korábban feltöltött dalok (${existing.mine})`)),
             el("label", { class: "check" }, skip, "maradjanak, ahogy vannak (a táblázat adatait kihagyom)"),
             el("label", { class: "check" }, update, "frissüljenek a táblázat adataival (cím, előadó, év; a tagek hozzáadódnak)"),
           )
+        : null,
+      existing.others
+        ? el("p", { class: "hint" }, `${existing.others} dalt más töltött fel: ezek adatai maradnak (csak a feltöltőjük módosíthatja), de a listára felkerülnek.`)
         : null,
       el("div", { class: "field" },
         el("label", { class: "check" }, makeList, "Lista is legyen belőlük, ebben a sorrendben"),
@@ -223,7 +231,7 @@ export function renderImport(container) {
   }
 
   async function upload({ onExisting, listName }) {
-    result.replaceChildren();
+    fill(result);
     const songs = parsed.songs.map((s) => ({
       url: s.url,
       title: s.title,
@@ -244,7 +252,7 @@ export function renderImport(container) {
         el("p", {}, el("strong", {}, "Kész. "), [
           `${r.created} új dal`,
           r.updated ? `${r.updated} frissítve` : null,
-          r.skipped ? `${r.skipped} már megvolt (változatlan)` : null,
+          r.skipped ? `${r.skipped} már megvolt (változatlan${r.others ? `, ebből ${r.others} másé` : ""})` : null,
         ].filter(Boolean).join(", "), "."),
         listLine,
       ));

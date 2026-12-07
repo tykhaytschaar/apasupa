@@ -2,7 +2,7 @@
 // (MusicBrainz, ha nincs: Discogs). Az eltéréseket táblázatban mutatja, és a felhasználó
 // dönti el, melyik javaslatot veszi át. A dalokat nem módosítja, csak visszaadja a döntést.
 
-import { el, modal } from "./dom.js";
+import { el, modal, fill } from "./dom.js";
 import { api } from "./client.js";
 import { compareWithSpotify } from "../lib/match.js";
 
@@ -46,7 +46,7 @@ export async function runChecks(items, { spotify = true, year = true, title = "E
     if (counts.notFound) notes.push(`${counts.notFound} link nem létező Spotify dalra mutat`);
     if (counts.yearMissing) notes.push(`${counts.yearMissing} dalnál nem találtam évet`);
     if (counts.errors) notes.push(`${counts.errors} ellenőrzés nem sikerült (a szolgáltatás nem válaszolt)`);
-    summary.replaceChildren(...notes.map((n) => el("p", { class: "hint" }, n)));
+    fill(summary, ...notes.map((n) => el("p", { class: "hint" }, n)));
     selectAll.hidden = !tbody.querySelector("input[type=checkbox]");
   };
 

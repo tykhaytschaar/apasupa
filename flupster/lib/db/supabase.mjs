@@ -162,26 +162,27 @@ export function supabaseDb({ url, key }) {
         return { email: session.user.email, nickname: nickname || null };
       },
 
+      // A közös dalkészlet egésze; listIds csak a saját listák, usedByOthers: más listáján is rajta van.
       async songs() {
-        const [songs, tagRows, listRows] = await Promise.all([
+        const [songs, tagRows, listRows, profiles] = await Promise.all([
           fetchAll(() =>
             db.from("songs")
-              .select("id, spotify_id, title, artist, release_year, year_source, created_at, updated_at")
-              .eq("owner_id", uid).order("created_at").order("id"),
+              .select("id, owner_id, spotify_id, title, artist, release_year, year_source, created_at, updated_at")
+              .order("created_at").order("id"),
           ),
-          fetchAll(() =>
-            db.from("song_tags").select("song_id, tags(name), songs!inner(owner_id)")
-              .eq("songs.owner_id", uid).order("song_id").order("tag_id"),
-          ),
-          fetchAll(() =>
-            db.from("list_songs").select("song_id, list_id, lists!inner(owner_id)")
-              .eq("lists.owner_id", uid).order("list_id").order("song_id"),
-          ),
+          fetchAll(() => db.from("song_tags").select("song_id, tags(name)").order("song_id").order("tag_id")),
+          fetchAll(() => db.from("list_songs").select("song_id, list_id, lists!inner(owner_id)").order("list_id").order("song_id")),
+          fetchAll(() => db.from("profiles").select("id, nickname").order("id")),
         ]);
         const tagsBySong = new Map();
         for (const r of tagRows) tagsBySong.set(r.song_id, [...(tagsBySong.get(r.song_id) ?? []), r.tags.name]);
         const listsBySong = new Map();
-        for (const r of listRows) listsBySong.set(r.song_id, [...(listsBySong.get(r.song_id) ?? []), r.list_id]);
+        const usedByOthers = new Set();
+        for (const r of listRows) {
+          if (r.lists.owner_id === uid) listsBySong.set(r.song_id, [...(listsBySong.get(r.song_id) ?? []), r.list_id]);
+          else usedByOthers.add(r.song_id);
+        }
+        const nickname = new Map(profiles.map((p) => [p.id, p.nickname]));
         return songs.map((s) => ({
           id: s.id,
           spotifyId: s.spotify_id,
@@ -190,20 +191,25 @@ export function supabaseDb({ url, key }) {
           releaseYear: s.release_year,
           yearSource: s.year_source,
           tags: (tagsBySong.get(s.id) ?? []).sort(),
+          mine: s.owner_id === uid,
+          owner: nickname.get(s.owner_id) ?? null,
+          usedByOthers: usedByOthers.has(s.id),
           listIds: listsBySong.get(s.id) ?? [],
           createdAt: s.created_at,
           updatedAt: s.updated_at,
         }));
       },
 
+      // A közös készletben már meglévő dalt csak a feltöltője írhatja felül (onExisting: update).
       async saveSongs(items, { onExisting = "skip" } = {}) {
-        const existing = new Map(
-          (await fetchAll(() => db.from("songs").select("id, spotify_id").eq("owner_id", uid).order("id")))
-            .map((r) => [r.spotify_id, r.id]),
-        );
+        const existing = new Map();
+        for (const part of chunks([...new Set(items.map((i) => i.spotifyId))])) {
+          for (const r of await run(db.from("songs").select("id, spotify_id, owner_id").in("spotify_id", part))) existing.set(r.spotify_id, r);
+        }
         const update = onExisting === "update";
-        const toWrite = update ? items : items.filter((i) => !existing.has(i.spotifyId));
-        const idBySpotifyId = Object.fromEntries(items.filter((i) => existing.has(i.spotifyId)).map((i) => [i.spotifyId, existing.get(i.spotifyId)]));
+        const isOthers = (i) => existing.has(i.spotifyId) && existing.get(i.spotifyId).owner_id !== uid;
+        const toWrite = items.filter((i) => !existing.has(i.spotifyId) || (update && !isOthers(i)));
+        const idBySpotifyId = Object.fromEntries(items.filter((i) => existing.has(i.spotifyId)).map((i) => [i.spotifyId, existing.get(i.spotifyId).id]));
         for (const part of chunks(toWrite, 500)) {
           const rows = part.map((i) => ({
             owner_id: uid,
@@ -214,7 +220,7 @@ export function supabaseDb({ url, key }) {
             year_source: i.yearSource ?? "manual",
           }));
           const written = await run(
-            db.from("songs").upsert(rows, { onConflict: "owner_id,spotify_id", ignoreDuplicates: !update }).select("id, spotify_id"),
+            db.from("songs").upsert(rows, { onConflict: "spotify_id", ignoreDuplicates: !update }).select("id, spotify_id"),
           );
           for (const r of written) idBySpotifyId[r.spotify_id] = r.id;
         }
@@ -223,10 +229,12 @@ export function supabaseDb({ url, key }) {
         await addSongTags(tagged.flatMap((i) => i.tags.map((t) => ({ song_id: idBySpotifyId[i.spotifyId], tag_id: tagIds.get(t) }))));
 
         const ids = (pred) => items.filter(pred).map((i) => idBySpotifyId[i.spotifyId]).filter(Boolean);
+        const mineExisting = (i) => existing.has(i.spotifyId) && !isOthers(i);
         return {
           created: ids((i) => !existing.has(i.spotifyId)),
-          updated: update ? ids((i) => existing.has(i.spotifyId)) : [],
-          skipped: update ? [] : ids((i) => existing.has(i.spotifyId)),
+          updated: update ? ids(mineExisting) : [],
+          skipped: ids((i) => isOthers(i) || (!update && mineExisting(i))),
+          others: ids(isOthers),
           idBySpotifyId,
         };
       },
@@ -237,12 +245,14 @@ export function supabaseDb({ url, key }) {
         if ("artist" in patch) row.artist = patch.artist;
         if ("releaseYear" in patch) row.release_year = patch.releaseYear;
         if ("yearSource" in patch) row.year_source = patch.yearSource;
-        const q = Object.keys(row).length
-          ? db.from("songs").update(row).eq("id", id).eq("owner_id", uid).select("id")
-          : db.from("songs").select("id").eq("id", id).eq("owner_id", uid);
-        return (await run(q)).length > 0;
+        const found = await run(db.from("songs").select("id, owner_id").eq("id", id).maybeSingle());
+        if (!found) return false;
+        if (!Object.keys(row).length) return true; // csak tagek: bárki
+        if (found.owner_id !== uid) throw new DbError("forbidden", "Ennek a dalnak az adatait csak a feltöltője módosíthatja.");
+        return (await run(db.from("songs").update(row).eq("id", id).eq("owner_id", uid).select("id"))).length > 0;
       },
 
+      // Az RLS csak a saját, más listáján nem szereplő dalt engedi törölni; a többi kimarad.
       async deleteSongs(ids) {
         let n = 0;
         for (const part of chunks(ids)) {
@@ -309,7 +319,7 @@ export function supabaseDb({ url, key }) {
           await run(db.rpc("set_list_songs", { p_list: created.id, p_songs: songIds }));
         } catch (err) {
           await db.from("lists").delete().eq("id", created.id);
-          if (err.code === "invalid") throw new DbError("invalid", "A listán csak saját dal lehet.");
+          if (err.code === "invalid") throw new DbError("invalid", "Ismeretlen dal a listán.");
           throw err;
         }
         return listView(created.id);
@@ -322,7 +332,7 @@ export function supabaseDb({ url, key }) {
           try {
             await run(db.rpc("set_list_songs", { p_list: id, p_songs: songIds }));
           } catch (err) {
-            if (err.code === "invalid") throw new DbError("invalid", "A listán csak saját dal lehet.");
+            if (err.code === "invalid") throw new DbError("invalid", "Ismeretlen dal a listán.");
             throw err;
           }
         }

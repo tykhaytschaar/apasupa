@@ -1,7 +1,7 @@
 // „Listáim”: a felhasználó listái (név, link, dalszám, tagek), létrehozás, átnevezés,
-// dalok hozzáadása és levétele, törlés.
+// dalok hozzáadása (a közös dalkészletből, bárki feltöltéséből) és levétele, törlés.
 
-import { el, modal, confirmDialog, promptDialog, toast, formatTime } from "./dom.js";
+import { el, modal, confirmDialog, promptDialog, toast, formatTime, fill } from "./dom.js";
 import { api } from "./client.js";
 import { state, subscribe, reloadSongsAndLists, songById } from "./store.js";
 import { tagChips } from "./tagpicker.js";
@@ -17,7 +17,7 @@ export function topTags(songIds, limit = 8) {
 
 export function renderLists(container) {
   const ul = el("ul", { class: "cards" });
-  container.replaceChildren(
+  fill(container,
     el("div", { class: "toolbar" },
       el("button", { class: "btn", type: "button", onclick: createList }, "+ Új lista"),
       el("p", { class: "hint" }, "A listák nyilvánosak: az appban bárki letöltheti őket, a beceneveddel mint készítővel. Üres lista nem jelenik meg."),
@@ -27,11 +27,11 @@ export function renderLists(container) {
 
   function render() {
     if (!state.lists.length) {
-      ul.replaceChildren(el("li", { class: "hint" }, "Még nincs listád. Hozz létre egyet, vagy a Dalaim nézetben jelölj ki dalokat, és „Új lista ezekből”."));
+      fill(ul, el("li", { class: "hint" }, "Még nincs listád. Hozz létre egyet, vagy a Dalok nézetben jelölj ki dalokat, és „Új lista ezekből”."));
       return;
     }
     const lists = [...state.lists].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
-    ul.replaceChildren(
+    fill(ul,
       ...lists.map((l) =>
         el("li", { class: "card" },
           el("div", { class: "card-main" },
@@ -84,7 +84,7 @@ async function createList() {
 
 async function deleteList(l) {
   const ok = await confirmDialog(
-    `A(z) „${l.name}” lista törlése. A dalok megmaradnak a dalaid között; akik az appban letöltötték, azoknál a helyi másolat megmarad, de frissíteni már nem tudják.`,
+    `A(z) „${l.name}” lista törlése. A dalok megmaradnak a közös dalok között; akik az appban letöltötték, azoknál a helyi másolat megmarad, de frissíteni már nem tudják.`,
     { okLabel: "Törlés", danger: true },
   );
   if (!ok) return;
@@ -103,8 +103,8 @@ export async function openListEditor(list) {
   let songIds = [...list.songIds];
   const onList = el("ul", { class: "pick-list" });
   const count = el("span", { class: "meta" });
-  const q = el("input", { type: "search", placeholder: "Dal keresése a dalaid közt (cím, előadó)…", "aria-label": "Dal keresése" });
-  const candidates = el("ul", { class: "pick-list" });
+  const q = el("input", { type: "search", placeholder: "Cím vagy előadó…", "aria-label": "Dal keresése az összes dal között" });
+  const candidates = el("ul", { class: "pick-list results" });
 
   const line = (s, action) =>
     el("li", {},
@@ -115,14 +115,14 @@ export async function openListEditor(list) {
   function render() {
     const songs = sortSongs(songIds.map(songById).filter(Boolean), "artist", 1);
     count.textContent = `${songs.length} dal`;
-    onList.replaceChildren(
+    fill(onList,
       ...(songs.length
         ? songs.map((s) => line(s, el("button", { type: "button", class: "btn secondary", "aria-label": `${s.title} levétele`, onclick: () => { songIds = songIds.filter((x) => x !== s.id); render(); } }, "Levétel")))
-        : [el("li", { class: "hint" }, "A lista még üres. Lent keress dalt, és tedd rá.")]),
+        : [el("li", { class: "hint" }, "A lista még üres. Fent keress dalt, és tedd rá.")]),
     );
     const set = new Set(songIds);
     const found = q.value.trim() ? sortSongs(filterSongs(state.songs.filter((s) => !set.has(s.id)), { q: q.value }), "artist", 1) : [];
-    candidates.replaceChildren(
+    fill(candidates,
       ...found.slice(0, 30).map((s) => line(s, el("button", { type: "button", class: "btn secondary", "aria-label": `${s.title} hozzáadása`, onclick: () => { songIds.push(s.id); render(); } }, "Hozzáadás"))),
       found.length > 30 ? el("li", { class: "hint" }, `…és még ${found.length - 30}. Pontosíts a keresésen.`) : null,
       q.value.trim() && !found.length ? el("li", { class: "hint" }, "Nincs találat (a listán lévők nem jelennek meg).") : null,
@@ -136,13 +136,14 @@ export async function openListEditor(list) {
     wide: true,
     body: [
       el("label", { class: "field" }, el("span", {}, "Név"), name),
-      el("p", { class: "hint" }, "Az app letöltési linkje átnevezéskor sem változik: ", el("code", {}, list.url)),
+      el("div", { class: "field" },
+        el("label", { for: "list-song-search" }, el("strong", {}, "Dal hozzáadása az összes dal közül")),
+        Object.assign(q, { id: "list-song-search" }),
+      ),
+      candidates,
       el("h4", {}, "A listán ", count),
       onList,
-      el("h4", {}, "Dalok hozzáadása"),
-      q,
-      candidates,
-      el("p", { class: "hint" }, "Több dalt egyszerre a Dalaim nézetben tehetsz fel: szűrj, jelöld ki őket, és „Listára tesz”."),
+      el("p", { class: "hint" }, "Több dalt egyszerre a Dalok nézetben tehetsz fel: szűrj, jelöld ki őket, és „Listára tesz”."),
     ],
     buttons: [
       { label: "Mégse", value: "cancel", kind: "secondary" },

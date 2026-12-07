@@ -17,6 +17,15 @@ export function el(tag, props = {}, ...children) {
   return node;
 }
 
+/**
+ * A node tartalmának cseréje. A natív replaceChildren() a null-t „null” szövegként, a tömböt
+ * vesszővel összefűzött szövegként szúrná be; ez (mint az append) kihagyja és kilapítja őket.
+ */
+export function fill(node, ...children) {
+  node.replaceChildren();
+  return append(node, children);
+}
+
 export function append(node, ...children) {
   for (const c of children.flat(Infinity)) {
     if (c != null && c !== false) node.append(c instanceof Node ? c : String(c));

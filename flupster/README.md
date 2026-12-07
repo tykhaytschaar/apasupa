@@ -1,7 +1,7 @@
 # Flupster – dalok, listák és API
 
-`flupster.apasupa.com`: belépés után a felhasználó felveszi a dalait (egyesével vagy
-táblázatból), tageli őket, és listákat állít össze belőlük. A listák nyilvánosak; a
+`flupster.apasupa.com`: belépés után a felhasználók egy közös dalkészletbe veszik fel a dalokat
+(egyesével vagy táblázatból), tagelik őket, és bárki dalaiból listát állíthatnak össze. A listák nyilvánosak; a
 Flupster iOS app a REST API-ról tölti le őket.
 
 Külön Netlify site, ugyanebből a repóból (base directory: `flupster`). Az adatok egy külön
@@ -12,19 +12,24 @@ Supabase-projektben vannak. A beállítás lépései: [TEENDOK.md](TEENDOK.md).
 - **Belépés e-maillel**: jelszó nincs; captcha után a levélben kapott kóddal (Supabase Auth,
   e-mail OTP). Az első belépés egyben a regisztráció. Becenév nem kötelező; ha van, egyedi,
   és a listák készítőjeként látszik.
-- **Dalaim**: táblázat szűrővel (cím/előadó, évtartomány, tag, lista), rendezéssel,
-  tömeges műveletekkel (tag fel/le, listára tesz, új lista a kijelöltekből, ellenőrzés, törlés).
-  Egy dal felhasználónként egyszer szerepel (Spotify ID szerint), és több listán is lehet.
+- **Dalok (közös dalkészlet)**: egy Spotify-dal a rendszerben egyszer szerepel (Spotify ID
+  szerint), és bárki listájára felkerülhet. A címét, előadóját és évét csak a feltöltője
+  módosíthatja; tagelni bárki tagelheti; törölni a feltöltő törölheti, ha más listáján nincs
+  rajta. Táblázat szűrővel (cím/előadó, évtartomány, tag, lista, csak a saját feltöltések),
+  rendezéssel, tömeges műveletekkel (tag fel/le, listára tesz, új lista a kijelöltekből,
+  ellenőrzés, törlés).
 - **Új dal űrlapon**: a Spotify linkből jön a cím és az előadó; ha a beírt adat eltér attól,
   amit a Spotify a linkhez mutat, rákérdez (átveszi, vagy marad a beírt). Az eredeti
   megjelenési évet a MusicBrainzről keresi, ha ott nincs (és van token), a Discogsról.
   Eltérő évnél javasol, nem ír felül.
 - **Közös tagek**: bárki felvehet újat; ha nagyon hasonló már van („hiphop” ~ „hip-hop”,
   „elektronika” ~ „elektronikus”), rákérdez.
-- **Import** .xlsx, .xls, .csv táblázatból, nem kötelező `tags` oszloppal; a meglévő dalok
-  kihagyhatók vagy frissíthetők; feltöltés előtt futtatható Spotify- és évellenőrzés; lista is
+- **Import** .xlsx, .xls, .csv táblázatból, nem kötelező `tags` oszloppal; a saját, már
+  feltöltött dalok kihagyhatók vagy frissíthetők, a más által feltöltöttek változatlanok
+  maradnak (de a listára felkerülnek); feltöltés előtt futtatható Spotify- és évellenőrzés; lista is
   készülhet belőle.
-- **Listáim**: létrehozás, átnevezés (a letöltési link nem változik), dalok fel/le, törlés.
+- **Listáim**: létrehozás, átnevezés (a letöltési link nem változik), dalok fel/le (keresés az
+  összes dal között), törlés.
 - **Összes lista**: a nyilvános katalógus készítővel, dalszámmal, tagekkel; szűrhető.
 
 ## Táblázat formátuma
@@ -94,7 +99,7 @@ mindent; a linkeket kanonikus `https://open.spotify.com/track/<ID>` alakra hozza
 | Útvonal | Szerep |
 | --- | --- |
 | `public/index.html`, `public/app.js`, `public/style.css` | A felület (build nélkül, ES modulok) |
-| `public/js/` | Nézetek: belépés, Dalaim, Listáim, Import, Összes lista, ellenőrzés, tagválasztó, API-kliens |
+| `public/js/` | Nézetek: belépés, Dalok, Listáim, Import, Összes lista, ellenőrzés, tagválasztó, API-kliens |
 | `public/lib/songs.js` | Formátum és validáció, a böngésző és a szerver is ezt használja |
 | `public/lib/tags.js`, `match.js`, `text.js`, `filter.js` | Tagek és hasonlóság, Spotify-egyeztetés, szűrés |
 | `public/lib/csv.js`, `xlsx.js`, `xls.js` | Függőség nélküli CSV-, xlsx- és xls-olvasó |
