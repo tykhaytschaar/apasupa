@@ -57,34 +57,6 @@ export function makeXlsx(sheetData, sharedStrings = [], { sheetPath = "worksheet
   });
 }
 
-/** Memóriabeli, Netlify Blobs-szerű tár. */
-export function memoryStore() {
-  const data = new Map();
-  return {
-    data,
-    async get(key, { type } = {}) {
-      const e = data.get(key);
-      if (!e) return null;
-      return type === "json" ? JSON.parse(e.value) : e.value;
-    },
-    async getWithMetadata(key, { type } = {}) {
-      const e = data.get(key);
-      if (!e) return null;
-      return { data: type === "json" ? JSON.parse(e.value) : e.value, etag: "x", metadata: e.metadata };
-    },
-    async getMetadata(key) {
-      const e = data.get(key);
-      return e ? { etag: "x", metadata: e.metadata } : null;
-    },
-    async setJSON(key, value, { metadata } = {}) {
-      data.set(key, { value: JSON.stringify(value), metadata });
-    },
-    async list() {
-      return { blobs: [...data.keys()].map((key) => ({ key, etag: "x" })), directories: [] };
-    },
-  };
-}
-
 // ---- .xls (OLE + BIFF8) fixture-ök -----------------------------------------
 
 const ENDOFCHAIN = 0xfffffffe;

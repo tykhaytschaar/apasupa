@@ -29,6 +29,7 @@
   }
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; }
 body {
   background: var(--bg);
@@ -43,9 +44,9 @@ a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visibl
 }
 code { font: 0.88em ui-monospace, SFMono-Regular, Menlo, monospace; }
 
-.wrap { max-width: 720px; margin: 0 auto; padding: 0 16px; }
+.wrap { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
 
-header { padding: 56px 0 32px; }
+header { padding: 40px 0 28px; }
 .brand {
   display: inline-flex; align-items: center; gap: 12px;
   font-weight: 700; font-size: 1.05rem; letter-spacing: 0.01em; color: var(--fg);
@@ -60,7 +61,8 @@ h1 {
   font-size: clamp(1.8rem, 5vw, 2.6rem);
   line-height: 1.1; letter-spacing: -0.02em;
 }
-.lead { margin: 0; color: var(--muted); font-size: 1.1rem; max-width: 42ch; }
+.lead { margin: 0; color: var(--muted); font-size: 1.1rem; max-width: 52ch; }
+.lead.small { font-size: 1rem; margin-bottom: 18px; }
 
 section { padding: 28px 0; border-top: 1px solid var(--line); }
 h2 {
@@ -83,12 +85,14 @@ fieldset:disabled { opacity: 0.45; }
 
 .field { display: block; margin: 0 0 16px; }
 .field > span { display: block; font-weight: 600; margin-bottom: 6px; }
-input[type="text"] {
+input[type="text"], input[type="email"], input[type="url"], input[type="search"], select {
   width: 100%; font: inherit; color: inherit;
   background: var(--card); border: 1px solid var(--line); border-radius: 10px;
   padding: 10px 12px;
 }
-input[type="text"]:focus { border-color: var(--accent); }
+input:focus, select:focus { border-color: var(--accent); }
+input:disabled { opacity: 0.6; }
+select:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 input[type="file"] { font: inherit; max-width: 100%; }
 
 .format {
@@ -140,3 +144,121 @@ footer {
   display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: space-between;
 }
 footer a { color: var(--muted); }
+
+/* ---- Fiók, fülek ------------------------------------------------------------------------ */
+.topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.account { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.account .who { font-weight: 600; margin-right: 4px; }
+.logged-out-only { display: none; }
+.logged-out .logged-out-only { display: flex; }
+
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.tabs [role=tab] {
+  font: inherit; font-weight: 600; color: var(--muted); background: none; cursor: pointer;
+  border: 0; border-bottom: 3px solid transparent; padding: 10px 14px; margin-bottom: -1px; white-space: nowrap;
+}
+.tabs [role=tab][aria-selected=true] { color: var(--fg); border-bottom-color: var(--accent); }
+.tabs + section, [role=tabpanel] { border-top: 0; }
+
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.toolbar input[type=search] { flex: 1 1 220px; width: auto; }
+.toolbar select { width: auto; flex: 0 1 200px; }
+.toolbar .hint { margin: 0; flex: 1 1 300px; }
+.year-range { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.year-input { width: 5.5em !important; }
+
+.bulk {
+  position: sticky; top: 0; z-index: 2;
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  background: var(--ok-bg); border-radius: 12px; padding: 8px 12px; margin-bottom: 12px;
+}
+.bulk strong { margin-right: 6px; }
+
+/* ---- Táblázat, chipek ------------------------------------------------------------------- */
+table.songs td { vertical-align: middle; }
+table.songs tr.selected td { background: var(--ok-bg); }
+th.pick, td.pick { width: 2.2em; }
+td.year { white-space: nowrap; }
+.sort { font: inherit; font-weight: 600; color: var(--muted); background: none; border: 0; padding: 0; cursor: pointer; }
+.sort::after { content: attr(data-dir); margin-left: 4px; }
+.badge {
+  display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 6px;
+  font-size: 0.7rem; font-weight: 700; color: var(--accent); border: 1px solid var(--accent); vertical-align: 1px;
+}
+.chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.chip {
+  display: inline-flex; align-items: center; gap: 2px;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 999px;
+  padding: 0 9px; font-size: 0.82rem; line-height: 1.7;
+}
+.chip.new { border-style: dashed; border-color: var(--accent); }
+.chip-x { font: inherit; background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0 0 0 3px; }
+.meta { color: var(--muted); font-size: 0.88rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---- Gombok ------------------------------------------------------------------------------- */
+.btn.secondary.ghost { border-color: transparent; }
+.btn.danger { background: var(--error); color: var(--card); }
+.btn.secondary.danger-text { color: var(--error); }
+.box.info { background: var(--card); border: 1px solid var(--line); }
+
+/* ---- Kártyák (listák) --------------------------------------------------------------------- */
+.cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.card {
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px;
+  display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+}
+.card h3 { margin: 0 0 4px; font-size: 1.1rem; }
+.card .meta { margin: 0 0 8px; }
+.card-main { flex: 1 1 360px; min-width: 0; }
+.card-actions { display: flex; gap: 6px; align-items: flex-start; }
+
+/* ---- Ablakok ------------------------------------------------------------------------------ */
+.dialog {
+  width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 32px);
+  border: 1px solid var(--line); border-radius: 16px; padding: 0;
+  background: var(--bg); color: var(--fg);
+}
+.dialog.wide { width: min(820px, calc(100vw - 24px)); }
+.dialog::backdrop { background: rgb(0 0 0 / 0.45); }
+.dialog-form { padding: 20px 22px; }
+.dialog h3 { margin: 0 0 14px; font-size: 1.25rem; }
+.dialog h4 { margin: 18px 0 8px; }
+.dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 18px; }
+.dialog .error { margin: 10px 0 0; }
+.dialog fieldset { border: 0; padding: 0; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+@media (max-width: 600px) { .grid2 { grid-template-columns: 1fr; } }
+.field label > strong, .field > strong, .field legend { display: block; margin-bottom: 6px; }
+.field.inline { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+.field.inline select { width: auto; }
+.check { display: flex; gap: 8px; align-items: center; padding: 3px 0; cursor: pointer; }
+.check-list { display: flex; flex-wrap: wrap; gap: 2px 18px; }
+.lookup:empty { display: none; }
+.lookup .box { margin: -6px 0 14px; font-size: 0.95rem; }
+
+.tagpicker .tag-row {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px;
+}
+.tagpicker .tag-row input { border: 0; padding: 4px; flex: 1 1 140px; width: auto; background: transparent; }
+.tag-help .box { margin: 8px 0 0; }
+.tag-help .error { margin: 6px 0 0; }
+
+.pick-list { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow-y: auto; }
+.pick-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.pick-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+table.checks td { vertical-align: top; }
+.import-options { margin-top: 8px; }
+.import-options .box { margin-bottom: 14px; }
+
+/* ---- Értesítés ---------------------------------------------------------------------------- */
+.toast {
+  position: fixed; left: 50%; bottom: 20px; transform: translate(-50%, 20px);
+  background: var(--fg); color: var(--bg); border-radius: 12px; padding: 10px 16px;
+  opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; max-width: calc(100vw - 32px); z-index: 10;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast.error { background: var(--error); color: var(--card); }
+@media (prefers-reduced-motion: reduce) { .toast { transition: none; } }

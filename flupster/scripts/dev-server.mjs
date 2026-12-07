@@ -1,29 +1,43 @@
-// Helyi fejlesztői szerver függőség nélkül: kiszolgálja a public/ mappát és az
-// API-t memóriabeli tárral. Alapból a Cloudflare Turnstile teszt-kulcsait
-// használja (a captcha mindig sikeres). Indítás: npm run dev
+// Helyi fejlesztői szerver: kiszolgálja a public/ mappát és az API-t.
+// Alapból memóriabeli adatréteggel fut (újraindításkor kiürül): bármilyen e-mail címmel be
+// lehet lépni a 123456 kóddal, és a Cloudflare Turnstile teszt-kulcsai miatt a captcha mindig
+// sikeres. Ha a SUPABASE_URL és SUPABASE_KEY be van állítva, a valódi Supabase-projektet használja.
+// A lookup (Spotify, MusicBrainz, Discogs) valódi hálózati kérésekkel megy.
+// Indítás: npm run dev
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
-import { createListsHandler, verifyTurnstile } from "../lib/api.mjs";
-import { memoryStore } from "../test/helpers.mjs";
+import { createApi, verifyTurnstile } from "../lib/api.mjs";
+import { memoryDb } from "../lib/db/memory.mjs";
+import { createLookup } from "../lib/lookup.mjs";
 
-const PORT = Number(process.env.PORT || 8888);
-const SITE_KEY = process.env.TURNSTILE_SITE_KEY || "1x00000000000000000000AA";
-const SECRET = process.env.TURNSTILE_SECRET_KEY || "1x0000000000000000000000000000000AA";
+const env = process.env;
+const PORT = Number(env.PORT || 8888);
+const SITE_KEY = env.TURNSTILE_SITE_KEY || "1x00000000000000000000AA";
+const SECRET = env.TURNSTILE_SECRET_KEY || "1x0000000000000000000000000000000AA";
 const ROOT = new URL("../public/", import.meta.url).pathname;
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".csv": "text/csv" };
 
-const store = memoryStore();
-const lists = createListsHandler({
-  store: () => store,
+let db;
+if (env.SUPABASE_URL && env.SUPABASE_KEY) {
+  const { supabaseDb } = await import("../lib/db/supabase.mjs");
+  db = supabaseDb({ url: env.SUPABASE_URL, key: env.SUPABASE_KEY });
+  console.log(`Supabase: ${env.SUPABASE_URL}`);
+} else {
+  db = memoryDb({ fixedCode: "123456", onCode: (email, code) => console.log(`Belépési kód (${email}): ${code}`) });
+  console.log("Memóriabeli adatréteg: bármely e-mail címmel, a 123456 kóddal lehet belépni.");
+}
+
+const api = createApi({
+  db,
   verifyCaptcha: (token, ip) => verifyTurnstile(token, ip, { secret: SECRET }),
+  lookup: createLookup({ discogsToken: env.DISCOGS_TOKEN || undefined }),
+  turnstileSiteKey: SITE_KEY,
 });
 
 async function handle(req) {
   const url = new URL(req.url);
-  if (url.pathname === "/api/config") return Response.json({ turnstileSiteKey: SITE_KEY });
-  const m = /^\/api\/lists(?:\/([^/]+))?\/?$/.exec(url.pathname);
-  if (m) return lists(req, { params: m[1] ? { slug: decodeURIComponent(m[1]) } : {}, ip: "127.0.0.1" });
+  if (url.pathname.startsWith("/api/")) return api(req, { ip: "127.0.0.1" });
 
   const path = normalize(join(ROOT, url.pathname.endsWith("/") ? `${url.pathname}index.html` : url.pathname));
   if (!path.startsWith(ROOT)) return new Response("Forbidden", { status: 403 });

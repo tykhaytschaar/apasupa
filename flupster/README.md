@@ -1,15 +1,36 @@
-# Flupster – lista-importer és API
+# Flupster – dalok, listák és API
 
-`flupster.apasupa.com`: captchával védett felület, ahol .xlsx, .xls vagy .csv táblázatból
-Flupster dallista lesz, és egy REST API, amiről az iOS app betölti.
+`flupster.apasupa.com`: belépés után a felhasználó felveszi a dalait (egyesével vagy
+táblázatból), tageli őket, és listákat állít össze belőlük. A listák nyilvánosak; a
+Flupster iOS app a REST API-ról tölti le őket.
 
-Külön Netlify site, ugyanebből a repóból (base directory: `flupster`). A fő
-apasupa.com site ezt a mappát nem szolgálja ki.
+Külön Netlify site, ugyanebből a repóból (base directory: `flupster`). Az adatok egy külön
+Supabase-projektben vannak. A beállítás lépései: [TEENDOK.md](TEENDOK.md).
+
+## Funkciók
+
+- **Belépés e-maillel**: jelszó nincs; captcha után a levélben kapott kóddal (Supabase Auth,
+  e-mail OTP). Az első belépés egyben a regisztráció. Becenév nem kötelező; ha van, egyedi,
+  és a listák készítőjeként látszik.
+- **Dalaim**: táblázat szűrővel (cím/előadó, évtartomány, tag, lista), rendezéssel,
+  tömeges műveletekkel (tag fel/le, listára tesz, új lista a kijelöltekből, ellenőrzés, törlés).
+  Egy dal felhasználónként egyszer szerepel (Spotify ID szerint), és több listán is lehet.
+- **Új dal űrlapon**: a Spotify linkből jön a cím és az előadó; ha a beírt adat eltér attól,
+  amit a Spotify a linkhez mutat, rákérdez (átveszi, vagy marad a beírt). Az eredeti
+  megjelenési évet a MusicBrainzről keresi, ha ott nincs (és van token), a Discogsról.
+  Eltérő évnél javasol, nem ír felül.
+- **Közös tagek**: bárki felvehet újat; ha nagyon hasonló már van („hiphop” ~ „hip-hop”,
+  „elektronika” ~ „elektronikus”), rákérdez.
+- **Import** .xlsx, .xls, .csv táblázatból, nem kötelező `tags` oszloppal; a meglévő dalok
+  kihagyhatók vagy frissíthetők; feltöltés előtt futtatható Spotify- és évellenőrzés; lista is
+  készülhet belőle.
+- **Listáim**: létrehozás, átnevezés (a letöltési link nem változik), dalok fel/le, törlés.
+- **Összes lista**: a nyilvános katalógus készítővel, dalszámmal, tagekkel; szűrhető.
 
 ## Táblázat formátuma
 
-Az első nem üres sor a fejléc, pontosan ezekkel az oszlopokkal (sorrend, kis/nagybetű
-mindegy; hiányzó, ismeretlen vagy duplikált oszlopnál az importer hibát jelez):
+Az első nem üres sor a fejléc (sorrend, kis/nagybetű mindegy; ismeretlen vagy duplikált
+oszlopnál hibát jelez):
 
 | Oszlop | Tartalom |
 | --- | --- |
@@ -17,69 +38,88 @@ mindegy; hiányzó, ismeretlen vagy duplikált oszlopnál az importer hibát jel
 | `title` | Cím |
 | `artist` | Előadó |
 | `releaseYear` | Megjelenés éve (1000–2100) |
+| `tags` | Nem kötelező: tagek vesszővel vagy pontosvesszővel (max. 10, egyenként max. 30 karakter) |
 
 - .xlsx és .xls (Excel 97–2003): az első munkalap. Az Excel 5/95 formátumot és a jelszóval védett fájlt nem olvassa.
 - .csv: vessző, pontosvessző vagy tab; UTF-8 vagy Windows-1250 (magyar Excel-export).
-- Az üres sorok kimaradnak. Hibás sor esetén a feltöltés nem engedélyezett, a hibák sorszámmal látszanak.
+- Az üres sorok kimaradnak, ugyanaz a dal másodszor nem kerül be. A hibás sorok sorszámmal
+  látszanak; a jó sorok nélkülük is feltölthetők.
 - Minta: `public/minta.csv`.
 
 ## API
 
+Nyilvános (CORS-nyitott, `Cache-Control: no-cache`), az app ezeket használja:
+
 | Kérés | Válasz |
 | --- | --- |
-| `GET /api/lists` | `{"lists": [{"slug", "name", "count", "uploadedAt", "createdAt", "url"}]}`, a legutóbb feltöltött elöl |
-| `GET /api/lists/<slug>` | `{"name", "uploadedAt", "songs": [{"url", "title", "artist", "releaseYear"}]}`: az app formátuma (SPEC.md) |
-| `POST /api/lists` | törzs: `{"name", "songs", "captchaToken", "overwrite"?}` → `201` (új) / `200` (felülírva) `{"slug", "name", "count", "uploadedAt", "updated", "url"}` |
+| `GET /api/lists` | `{"lists": [{"slug", "name", "owner", "count", "tags", "uploadedAt", "createdAt", "url"}]}`, a legutóbb változott elöl; az üres lista nem szerepel |
+| `GET /api/lists/<slug>` | `{"name", "owner", "uploadedAt", "tags", "songs": [{"url", "title", "artist", "releaseYear", "tags"}]}` (a régi formátum bővítve) |
+| `GET /api/tags` | `{"tags": [{"name", "count"}]}` |
 
-**Verziózás:** a lista verziója az `uploadedAt` (ISO 8601, UTC), az utolsó feltöltés ideje.
-Azonos nevű (azonos slugú) lista feltöltése `409`-et ad (`code: "exists"`, `existing`: a
-fent lévő verzió neve, dalszáma, feltöltési ideje), hacsak a kérésben nincs `overwrite: true`.
-Az importer ilyenkor megerősítést kér, és a felülírást ugyanazzal a captcha tokennel küldi
-(a 409 a captcha ellenőrzése előtt jön, így a token nem fogy el). Bárki felülírhat bármely
-listát, aki kitölti a captchát; a régi verzió nem marad meg. A `createdAt` az első feltöltés ideje.
-Az app a letöltött lista `uploadedAt`-ját összeveti a `GET /api/lists` értékével, és ha a
-fent lévő újabb, frissíthetőnek jelzi.
+`owner` a készítő beceneve (vagy `null`), a lista `tags` mezője a dalai leggyakoribb (max. 8) tagje.
+`POST /api/lists` (a régi feltöltés) `410`-et ad.
 
-Hibák: `403` captcha, `409` névütközés (lásd fent), `413` túl nagy, `422` formátumhiba
-(`details` tömbben a dalonkénti hibák), `404`, `405`.
-A szerver a böngészőtől függetlenül újra ellenőriz mindent. A linkeket kanonikus
-`https://open.spotify.com/track/<ID>` alakra hozza, az évet egész számmá alakítja.
+**Verziózás:** a lista verziója az `uploadedAt` (ISO 8601, UTC). Minden olyan változás
+emeli, ami a letöltött JSON-t érinti: név, dalok és sorrendjük, a listán lévő dalok címe,
+előadója, éve és tagjei (adatbázis-triggerek, `supabase/schema.sql`). Az app ezt veti össze a
+letöltött példányéval, és ha a fent lévő újabb, frissíthetőnek jelzi.
 
-A GET végpontok CORS-nyitottak, és nem cache-elhetők (`no-cache`), hogy a frissítés azonnal látsszon.
+Belépés és a felület végpontjai (`Authorization: Bearer <accessToken>`): `POST /api/auth/code`,
+`/api/auth/verify`, `/api/auth/refresh`; `GET|PUT /api/me`; `GET|POST /api/songs`,
+`PATCH /api/songs/<id>`, `POST /api/songs/delete`, `POST /api/songs/tags`; `POST /api/tags`;
+`GET|POST /api/my/lists`, `PATCH|DELETE /api/my/lists/<id>`; `GET /api/lookup/spotify?url=`,
+`GET /api/lookup/year?artist=&title=`. A részletek a `lib/api.mjs` fejlécében.
+
+Hibák: `400` rossz JSON, `401` belépés kell, `403` captcha, `404`, `405`, `409` foglalt
+(becenév), `410`, `413` túl nagy, `422` formátumhiba (`details`), `429` túl sok kérés,
+`503` a külső szolgáltatás nem válaszol. A szerver a böngészőtől függetlenül újra ellenőriz
+mindent; a linkeket kanonikus `https://open.spotify.com/track/<ID>` alakra hozza.
+
+## Külső adatforrások
+
+- **Spotify**: a dal nyilvános oldalának meta tagjei (`og:title`, `music:musician_description`,
+  `og:description`), kulcs nélkül; ha nem olvasható, az oEmbed (csak cím). A Web API 2026
+  februárja óta fejlesztői módban Premium tulajdonost és engedélyezett felhasználókat kér,
+  ezért nem arra épül. Ha a Spotify megváltoztatja az oldalát, a cím/előadó kitöltése nem
+  működik, de a mentés igen.
+- **MusicBrainz** (`/ws/2/recording`): kulcs nélkül, `User-Agent: FlupsterImporter/2.0 ( https://flupster.apasupa.com )`,
+  legfeljebb ~1 kérés/másodperc (példányonként ütemezve, 503-nál lassít és újrapróbál). A
+  cím és a fő előadó szerint keres, és a címegyezésnél a legkorábbi `first-release-date` évét adja.
+- **Discogs** (`/database/search`, master, majd release): csak ha `DISCOGS_TOKEN` be van
+  állítva, és a MusicBrainz nem adott évet. Magyar daloknál gyakran csak itt van találat.
+- Az eredmények egy napig gyorstárban maradnak (függvénypéldányonként).
 
 ## Szerkezet
 
 | Útvonal | Szerep |
 | --- | --- |
-| `public/` | Statikus importer (`index.html`, `app.js`, `style.css`) |
+| `public/index.html`, `public/app.js`, `public/style.css` | A felület (build nélkül, ES modulok) |
+| `public/js/` | Nézetek: belépés, Dalaim, Listáim, Import, Összes lista, ellenőrzés, tagválasztó, API-kliens |
 | `public/lib/songs.js` | Formátum és validáció, a böngésző és a szerver is ezt használja |
-| `public/lib/csv.js`, `public/lib/xlsx.js`, `public/lib/xls.js` | Függőség nélküli CSV-, xlsx- és xls-olvasó |
-| `lib/api.mjs` | Az API logikája (tároló és captcha kívülről beadva) |
-| `netlify/functions/` | Netlify Functions: `lists.mjs` (Netlify Blobs tár), `config.mjs` (Turnstile site key) |
-| `scripts/dev-server.mjs` | Helyi szerver memóriabeli tárral |
-| `scripts/xls2csv.py` | .xls → CSV parancssorból (Python, csak standard könyvtár) |
+| `public/lib/tags.js`, `match.js`, `text.js`, `filter.js` | Tagek és hasonlóság, Spotify-egyeztetés, szűrés |
+| `public/lib/csv.js`, `xlsx.js`, `xls.js` | Függőség nélküli CSV-, xlsx- és xls-olvasó |
+| `lib/api.mjs` | Az API (adatréteg, captcha és lookup kívülről beadva) |
+| `lib/db/supabase.mjs`, `lib/db/memory.mjs` | Adatréteg: Supabase (élesben) és memóriabeli (dev, tesztek) |
+| `lib/lookup.mjs` | Spotify, MusicBrainz, Discogs |
+| `netlify/functions/api.mjs` | Az egész `/api/*` egy Netlify Function |
+| `supabase/schema.sql` | Táblák, RLS, triggerek, függvények (újrafuttatható) |
+| `scripts/dev-server.mjs` | Helyi szerver |
+| `scripts/migrate-from-api.mjs` | Egyszeri migráció a régi (Blobs) API-ról |
+| `scripts/xls2csv.py` | .xls → CSV parancssorból |
 | `test/` | `node --test` tesztek |
+
+A böngésző csak a saját `/api/*` végpontjait hívja; a Supabase-kulcs a szerveren marad.
+Az adatbázis-műveletek a felhasználó tokenjével futnak, így az RLS második védelmi vonal.
 
 ## Helyben
 
 ```sh
-npm test       # tesztek (függőség nélkül futnak)
-npm run dev    # http://localhost:8888, memóriabeli tár, Turnstile teszt-kulcsok
+npm install    # @supabase/supabase-js
+npm test       # tesztek
+npm run dev    # http://localhost:8888
 ```
 
-A dev szerver nem igényel `npm install`-t: a Netlify Blobs helyett memóriában tárol
-(újraindításkor kiürül).
-
-## Netlify beállítás (egyszer)
-
-1. Cloudflare dashboard → Turnstile → Add widget, hostname: `flupster.apasupa.com`
-   (és ha kell, a Netlify preview domain). Ebből lesz a site key és a secret key.
-2. Netlify → Add new site → Import from GitHub → `apasupa` repo,
-   **Base directory: `flupster`** (a többit a `flupster/netlify.toml` adja).
-3. Site configuration → Environment variables: `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`
-   (az utóbbi „secret” jelöléssel).
-4. Domain management → Add domain: `flupster.apasupa.com`. Mivel az apasupa.com DNS-e
-   a Netlifyn van, a rekordot magától létrehozza, a HTTPS tanúsítvány is automatikus.
-
-A Netlify Blobs tár (`flupster-lists`) az első feltöltéskor jön létre. Listát törölni
-a Netlify felületén lehet (Blobs).
+A dev szerver alapból memóriában tárol (újraindításkor kiürül): bármely e-mail címmel a
+`123456` kóddal lehet belépni, a captcha a Turnstile teszt-kulcsaival mindig sikeres. A
+lookup valódi kérésekkel megy (Spotify, MusicBrainz; Discogs, ha `DISCOGS_TOKEN` be van
+állítva). `SUPABASE_URL` és `SUPABASE_KEY` megadásával a valódi Supabase-projekttel fut.

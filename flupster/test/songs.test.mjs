@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { matchHeader, slugify, spotifyTrackId, tableToSongs, validateList, validateName } from "../public/lib/songs.js";
+import { matchHeader, slugify, spotifyTrackId, tableToSongs, validateSongs, validateName } from "../public/lib/songs.js";
 
 const ID = "4uLU6hMCjMI75M1A2tKUQC";
 const rows = (...r) => r.map((cells, i) => ({ line: i + 1, cells }));
@@ -54,11 +54,15 @@ test("tableToSongs: érvényes sorok, üres sor kimarad, év szövegként is", (
   assert.deepEqual(r.rowErrors, []);
   assert.deepEqual(r.songs[0], {
     url: `https://open.spotify.com/track/${ID}`,
+    spotifyId: ID,
     title: "Never Gonna",
     artist: "Rick Astley",
     releaseYear: 1987,
+    tags: [],
+    line: 3,
   });
-  assert.equal(r.songs.length, 2);
+  assert.equal(r.songs.length, 1, "ugyanaz a dal másodszor nem kerül be");
+  assert.deepEqual(r.duplicates, [{ line: 5, firstLine: 3 }]);
 });
 
 test("tableToSongs: hibás sorok sorszámmal", () => {
@@ -71,8 +75,9 @@ test("tableToSongs: hibás sorok sorszámmal", () => {
     ),
   );
   assert.equal(r.songs.length, 1);
+  assert.equal(r.duplicates.length, 0);
   assert.deepEqual(r.rowErrors.map((e) => e.line), [2, 3]);
-  assert.match(r.rowErrors[0].errors[0], /nem Spotify track/);
+  assert.match(r.rowErrors[0].errors[0], /nem Spotify dal/);
   assert.equal(r.rowErrors[1].errors.length, 2);
 });
 
@@ -88,11 +93,27 @@ test("tableToSongs: üres fájl, csak fejléc", () => {
   assert.match(tableToSongs(rows(["url", "title", "artist", "releaseYear"])).headerErrors[0], /nincs egy dal sem/);
 });
 
-test("validateList: ismeretlen kulcs, rossz típus", () => {
+test("tableToSongs: nem kötelező tags oszlop", () => {
+  const r = tableToSongs(
+    rows(
+      ["url", "title", "artist", "releaseYear", "Tags"],
+      [`https://open.spotify.com/track/${ID}`, "A", "B", "1984", " Rock, POP ;rock;  "],
+      [`https://open.spotify.com/track/2WfaOiMkCvy7F5fcp2zZ8L`, "C", "D", "1990", ""],
+    ),
+  );
+  assert.deepEqual(r.headerErrors, []);
+  assert.deepEqual(r.songs.map((s) => s.tags), [["rock", "pop"], []]);
+  const long = tableToSongs(rows(["url", "title", "artist", "releaseYear", "tags"], [`spotify:track:${ID}`, "A", "B", "1984", "x".repeat(31)]));
+  assert.match(long.rowErrors[0].errors[0], /legfeljebb 30/);
+});
+
+test("validateSongs: ismeretlen kulcs, rossz típus, ismétlődés, yearSource", () => {
   const ok = { url: `https://open.spotify.com/track/${ID}`, title: "A", artist: "B", releaseYear: 1990 };
-  assert.ok(validateList({ name: "x", songs: [ok] }).list);
-  const bad = validateList({ name: "x", songs: [{ ...ok, extra: 1 }, "s", { ...ok, releaseYear: 19.5 }] });
-  assert.equal(bad.errors.length, 3);
-  assert.ok(validateList({ name: "x", songs: [] }).errors);
-  assert.ok(validateList(null).errors);
+  const r = validateSongs([{ ...ok, tags: ["Rock"], yearSource: "musicbrainz" }]);
+  assert.deepEqual(r.songs[0], { url: ok.url, spotifyId: ID, title: "A", artist: "B", releaseYear: 1990, tags: ["rock"], yearSource: "musicbrainz" });
+  const bad = validateSongs([{ ...ok, extra: 1 }, "s", { ...ok, releaseYear: 19.5 }, ok, { ...ok, url: `spotify:track:${ID}` }, { ...ok, yearSource: "x" }]);
+  assert.equal(bad.errors.length, 7); // a yearSource-os elem ismétlődés is
+  assert.match(bad.errors.join(" "), /már szerepel/);
+  assert.ok(validateSongs([]).errors);
+  assert.ok(validateSongs(null).errors);
 });

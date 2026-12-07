@@ -86,7 +86,7 @@ test("XLS: végig az importer ellenőrzésén", () => {
   const r = tableToSongs(readXls(makeXls(makeWorkbook({ sst: [sstRecord(HEADER_SST)], sheets: [{ name: "A", records }] }))));
   assert.deepEqual(r.headerErrors, []);
   assert.deepEqual(r.songs, [
-    { url: "https://open.spotify.com/track/0vza2CsUtpjydQVV2E4TOm", title: "Which Witch", artist: "Florence", releaseYear: 2015 },
+    { url: "https://open.spotify.com/track/0vza2CsUtpjydQVV2E4TOm", spotifyId: "0vza2CsUtpjydQVV2E4TOm", title: "Which Witch", artist: "Florence", releaseYear: 2015, tags: [], line: 2 },
   ]);
 });
 
