@@ -35,7 +35,7 @@ const collator = new Intl.Collator("hu", { sensitivity: "base", numeric: true })
 /** Rendezés kulcs szerint (title, artist, releaseYear, createdAt); dir: 1 növekvő, -1 csökkenő. */
 export function sortSongs(songs, key = "createdAt", dir = 1) {
   const cmp = {
-    title: (a, b) => collator.compare(a.title, b.title),
+    title: (a, b) => collator.compare(a.title, b.title) || collator.compare(a.artist, b.artist),
     artist: (a, b) => collator.compare(a.artist, b.artist) || collator.compare(a.title, b.title),
     releaseYear: (a, b) => a.releaseYear - b.releaseYear || collator.compare(a.artist, b.artist),
     createdAt: (a, b) => String(a.createdAt).localeCompare(String(b.createdAt)),

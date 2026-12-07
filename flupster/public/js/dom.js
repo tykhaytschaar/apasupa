@@ -38,6 +38,46 @@ export const formatTime = (iso) =>
 
 export const plural = (n, word) => `${n} ${word}`;
 
+// ---- Várakozás ---------------------------------------------------------------------------
+
+const BUSY_DELAY_MS = 150; // a gyors műveleteknél ne villanjon fel
+let busyCount = 0;
+let busyTimer = null;
+let busyDialog = null;
+
+/**
+ * A művelet idejére elsötétíti és letiltja az oldalt (forgó lemez + felirat), így nem lehet
+ * közben újra kattintani. Modális <dialog>, ezért a már nyitott ablakok fölé is kerül, és a
+ * billentyűzetet is elfogja. Egymásba ágyazható. Visszaadja a művelet eredményét.
+ */
+export async function busy(fn, label = "Egy pillanat…") {
+  busyCount++;
+  if (busyCount === 1) {
+    busyTimer = setTimeout(() => {
+      busyDialog = el("dialog", { class: "busy-overlay", "aria-label": label },
+        el("div", { class: "busy-box", role: "status", "aria-live": "polite" },
+          el("span", { class: "busy-disc", "aria-hidden": "true" }),
+          el("span", { class: "busy-label" }, label),
+        ),
+      );
+      busyDialog.addEventListener("cancel", (e) => e.preventDefault()); // Esc ne zárja be
+      document.body.append(busyDialog);
+      busyDialog.showModal();
+    }, BUSY_DELAY_MS);
+  }
+  try {
+    return await fn();
+  } finally {
+    busyCount--;
+    if (busyCount === 0) {
+      clearTimeout(busyTimer);
+      busyDialog?.close();
+      busyDialog?.remove();
+      busyDialog = null;
+    }
+  }
+}
+
 // ---- Értesítés ---------------------------------------------------------------------------
 
 let toastTimer;
@@ -91,7 +131,7 @@ export function modal({ title, body = [], buttons, validate, wide = false, onOpe
       e.preventDefault();
       const value = e.submitter?.value ?? buttons.find((b) => b.submit)?.value;
       if (validate) {
-        const msg = await validate(value);
+        const msg = await busy(() => validate(value), "Mentés…");
         if (msg) {
           error.textContent = msg;
           error.hidden = false;

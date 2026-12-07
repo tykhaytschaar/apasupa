@@ -2,7 +2,7 @@
 // ha kéri, lista is lesz belőlük. Az új tageknél rákérdez a nagyon hasonló meglévőkre,
 // és lehet Spotify- és évellenőrzést futtatni feltöltés előtt.
 
-import { el, append, toast, fill } from "./dom.js";
+import { el, append, toast, fill, busy } from "./dom.js";
 import { api } from "./client.js";
 import { state, reloadSongsAndLists, tagNames } from "./store.js";
 import { runChecks } from "./checks.js";
@@ -241,11 +241,11 @@ export function renderImport(container) {
       yearSource: s.yearSource ?? "manual",
     }));
     try {
-      const r = await api("/api/songs", { method: "POST", body: { songs, onExisting } });
+      const r = await busy(() => api("/api/songs", { method: "POST", body: { songs, onExisting } }), "Feltöltés…");
       let listLine = null;
       if (listName) {
         const songIds = [...new Set(parsed.songs.map((s) => r.idBySpotifyId[s.spotifyId]).filter(Boolean))];
-        const { list } = await api("/api/my/lists", { method: "POST", body: { name: listName, songIds } });
+        const { list } = await busy(() => api("/api/my/lists", { method: "POST", body: { name: listName, songIds } }), "Lista létrehozása…");
         listLine = el("p", {}, `A(z) „${list.name}” lista elkészült (${list.songIds.length} dal). Az appban a letölthető listák között megjelenik, vagy ezzel a linkkel is letölthető: `, el("code", {}, list.url));
       }
       append(result, el("div", { class: "box ok" },

@@ -50,6 +50,9 @@ export function renderCatalog(container) {
   }
 
   async function load() {
+    if (!lists.length) {
+      fill(ul, el("li", { class: "loading", role: "status" }, el("span", { class: "busy-disc small", "aria-hidden": "true" }), "Listák betöltése…"));
+    }
     try {
       lists = (await publicApi("/api/lists")).lists;
       renderSelects();

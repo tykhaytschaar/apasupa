@@ -1,9 +1,9 @@
 // „Listáim”: a felhasználó listái (név, link, dalszám, tagek), létrehozás, átnevezés,
 // dalok hozzáadása (a közös dalkészletből, bárki feltöltéséből) és levétele, törlés.
 
-import { el, modal, confirmDialog, promptDialog, toast, formatTime, fill } from "./dom.js";
+import { el, modal, confirmDialog, promptDialog, toast, formatTime, fill, busy } from "./dom.js";
 import { api } from "./client.js";
-import { state, subscribe, reloadSongsAndLists, songById } from "./store.js";
+import { state, subscribe, reloadSongsAndLists, songById, applyList } from "./store.js";
 import { tagChips } from "./tagpicker.js";
 import { filterSongs, sortSongs } from "../lib/filter.js";
 import { validateName } from "../lib/songs.js";
@@ -74,9 +74,10 @@ async function createList() {
   });
   if (name == null) return;
   try {
-    const { list } = await api("/api/my/lists", { method: "POST", body: { name, songIds: [] } });
-    await reloadSongsAndLists();
-    openListEditor(state.lists.find((l) => l.id === list.id) ?? list);
+    // Az új (üres) lista nem érint dalt: nem kell mindent újratölteni, a szerkesztő azonnal nyílhat.
+    const { list } = await busy(() => api("/api/my/lists", { method: "POST", body: { name, songIds: [] } }), "Lista létrehozása…");
+    applyList(list);
+    openListEditor(list);
   } catch (err) {
     toast(err.message, "error");
   }
@@ -89,7 +90,7 @@ async function deleteList(l) {
   );
   if (!ok) return;
   try {
-    await api(`/api/my/lists/${l.id}`, { method: "DELETE" });
+    await busy(() => api(`/api/my/lists/${l.id}`, { method: "DELETE" }), "Törlés…");
     await reloadSongsAndLists();
     toast("Lista törölve.");
   } catch (err) {
@@ -101,6 +102,7 @@ async function deleteList(l) {
 export async function openListEditor(list) {
   const name = el("input", { type: "text", value: list.name, maxlength: 80, autocomplete: "off" });
   let songIds = [...list.songIds];
+  let saved = null; // a szerver válasza mentés után
   const onList = el("ul", { class: "pick-list" });
   const count = el("span", { class: "meta" });
   const q = el("input", { type: "search", placeholder: "Cím vagy előadó…", "aria-label": "Dal keresése az összes dal között" });
@@ -113,7 +115,7 @@ export async function openListEditor(list) {
     );
 
   function render() {
-    const songs = sortSongs(songIds.map(songById).filter(Boolean), "artist", 1);
+    const songs = sortSongs(songIds.map(songById).filter(Boolean), "title", 1); // ABC-sorrend dalcím szerint
     count.textContent = `${songs.length} dal`;
     fill(onList,
       ...(songs.length
@@ -121,7 +123,7 @@ export async function openListEditor(list) {
         : [el("li", { class: "hint" }, "A lista még üres. Fent keress dalt, és tedd rá.")]),
     );
     const set = new Set(songIds);
-    const found = q.value.trim() ? sortSongs(filterSongs(state.songs.filter((s) => !set.has(s.id)), { q: q.value }), "artist", 1) : [];
+    const found = q.value.trim() ? sortSongs(filterSongs(state.songs.filter((s) => !set.has(s.id)), { q: q.value }), "title", 1) : [];
     fill(candidates,
       ...found.slice(0, 30).map((s) => line(s, el("button", { type: "button", class: "btn secondary", "aria-label": `${s.title} hozzáadása`, onclick: () => { songIds.push(s.id); render(); } }, "Hozzáadás"))),
       found.length > 30 ? el("li", { class: "hint" }, `…és még ${found.length - 30}. Pontosíts a keresésen.`) : null,
@@ -157,7 +159,7 @@ export async function openListEditor(list) {
         const body = {};
         if (name.value.trim().replace(/\s+/g, " ") !== list.name) body.name = name.value;
         if (songIds.join() !== list.songIds.join()) body.songIds = songIds;
-        if (Object.keys(body).length) await api(`/api/my/lists/${list.id}`, { method: "PATCH", body });
+        if (Object.keys(body).length) saved = (await api(`/api/my/lists/${list.id}`, { method: "PATCH", body })).list;
         return null;
       } catch (err) {
         return err.message;
@@ -166,7 +168,7 @@ export async function openListEditor(list) {
     onOpen: () => q.focus(),
   });
   if (r === "ok") {
-    await reloadSongsAndLists();
-    toast("Lista mentve.");
+    if (saved) applyList(saved); // helyben frissít, újratöltés nélkül
+    toast(saved ? "Lista mentve." : "Nem változott semmi.");
   }
 }

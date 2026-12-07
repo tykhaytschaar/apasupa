@@ -2,7 +2,7 @@
 // szerkesztő/felvevő ablaka (Spotify-egyeztetés, évkeresés, tagek, listák). Egy dal adatait
 // (cím, előadó, év) csak a feltöltője módosíthatja; tagelni és listára tenni bárki bármelyiket.
 
-import { el, modal, confirmDialog, promptDialog, toast, fill } from "./dom.js";
+import { el, modal, confirmDialog, promptDialog, toast, fill, busy } from "./dom.js";
 import { api } from "./client.js";
 import { state, subscribe, reloadSongsAndLists, songById } from "./store.js";
 import { tagPicker, tagChips } from "./tagpicker.js";
@@ -192,7 +192,7 @@ export function renderSongs(container) {
 
 async function withBusy(fn, okMessage) {
   try {
-    await fn();
+    await busy(fn, "Mentés…");
     await reloadSongsAndLists();
     if (okMessage) toast(okMessage);
   } catch (err) {
