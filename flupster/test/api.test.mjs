@@ -217,9 +217,67 @@ test("listák: létrehozás egyedi sluggal, nyilvános katalógus készítővel,
       { url: `https://open.spotify.com/track/${ID1}`, title: "T 4uL", artist: "A", releaseYear: 1987, tags: ["80s", "rock"] },
     ],
   });
+  // A webes felület teljes adata: belépés nélkül, minden dal és minden lista (az üres is), sorrendben.
+  const lib = await call("GET", "/api/library");
+  assert.equal(lib.status, 200);
+  assert.equal(lib.body.songs.length, 3);
+  const s1 = lib.body.songs.find((s) => s.spotifyId === ID1);
+  assert.deepEqual(
+    { owner: s1.owner, tags: s1.tags, title: s1.title, createdAt: s1.createdAt },
+    { owner: "Anna", tags: ["80s", "rock"], title: "T 4uL", createdAt: "2026-12-07T10:00:00.000Z" },
+  );
+  assert.equal(s1.ownerId, lib.body.songs.find((s) => s.spotifyId === ID2).ownerId);
+  assert.notEqual(s1.ownerId, lib.body.songs.find((s) => s.spotifyId === ID3).ownerId);
+  const libList = lib.body.lists.find((l) => l.slug === "80-as-evek");
+  assert.deepEqual(libList.songIds, [aSongs[1].id, aSongs[0].id], "a listán lévő sorrend megmarad");
+  assert.equal(libList.owner, "Anna");
+  assert.equal(libList.ownerId, s1.ownerId);
+  assert.ok(lib.body.lists.some((l) => l.name === "Üres" && l.songIds.length === 0), "az üres lista is benne van");
+
   assert.equal((await call("GET", "/api/lists/nincs")).status, 404);
   assert.equal((await call("GET", "/api/lists/..%2Fx")).status, 404);
   assert.equal((await call("POST", "/api/lists", { body: {} })).status, 410);
+});
+
+test("duplikátum: előadó + cím szerint is (más linkkel), írásmódtól függetlenül", async () => {
+  const { call, login } = setup();
+  const a = await login("a@x.hu", "Anna");
+  const b = await login("b@x.hu");
+  await call("POST", "/api/songs", { token: a, body: { songs: [song(ID1, { title: "Hey Jude", artist: "The Beatles" })] } });
+  const [jude] = (await call("GET", "/api/songs", { token: a })).body.songs;
+
+  // Más link, ugyanaz a dal más írásmóddal; és a kérésen belüli ismétlés.
+  const r = await call("POST", "/api/songs", {
+    token: b,
+    body: {
+      songs: [
+        song(ID2, { title: "hey jude - 2015 Remaster", artist: "Beatles" }),
+        song(ID3, { title: "Új dal", artist: "B" }),
+        song("1aaaaaaaaaaaaaaaaaaaaa", { title: "Új  dal!", artist: "b" }),
+      ],
+    },
+  });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.created, 1);
+  assert.deepEqual(r.body.duplicates.map((d) => [d.title, d.existing.title, d.existing.owner ?? null]), [
+    ["hey jude - 2015 Remaster", "Hey Jude", "Anna"],
+    ["Új dal!", "Új dal", null],
+  ]);
+  assert.equal(r.body.idBySpotifyId[ID2], jude.id, "a duplikátum a meglévőre mutat");
+  assert.equal(r.body.idBySpotifyId["1aaaaaaaaaaaaaaaaaaaaa"], r.body.idBySpotifyId[ID3]);
+  assert.equal((await call("GET", "/api/library")).body.songs.length, 2);
+
+  // Lista a duplikátumokból: a meglévő dalok kerülnek rá.
+  const list = await call("POST", "/api/my/lists", { token: b, body: { name: "B", songIds: [...new Set(Object.values(r.body.idBySpotifyId))] } });
+  assert.equal(list.status, 201);
+  assert.equal(list.body.list.songIds.length, 2);
+
+  // Átnevezéssel sem lehet duplikátumot csinálni; a saját címét viszont megtarthatja.
+  const mine = (await call("GET", "/api/songs", { token: b })).body.songs.find((s) => s.mine);
+  const clash = await call("PATCH", `/api/songs/${mine.id}`, { token: b, body: { title: "Hey Jude", artist: "the beatles" } });
+  assert.equal(clash.status, 409);
+  assert.match(clash.body.error, /Hey Jude.*Anna/);
+  assert.equal((await call("PATCH", `/api/songs/${mine.id}`, { token: b, body: { title: "Új dal", releaseYear: 1990 } })).status, 200);
 });
 
 test("verzió: a lista uploadedAt-ja nő a dal, a tag, a sorrend és a név változásával, máskor nem", async () => {
@@ -238,7 +296,7 @@ test("verzió: a lista uploadedAt-ja nő a dal, a tag, a sorrend és a név vál
     else assert.equal(after, before, `${label}: marad a verzió`);
   };
   await step("listán nem lévő dal változik", () => call("PATCH", `/api/songs/${s2.id}`, { token: t, body: { title: "Más" } }), false);
-  await step("listán lévő dal címe", () => call("PATCH", `/api/songs/${s1.id}`, { token: t, body: { title: "Más" } }), true);
+  await step("listán lévő dal címe", () => call("PATCH", `/api/songs/${s1.id}`, { token: t, body: { title: "Másik" } }), true);
   await step("tag a listán lévő dalon", () => call("POST", "/api/songs/tags", { token: t, body: { ids: [s1.id], add: ["x"] } }), true);
   await step("dalok cseréje", () => call("PATCH", `/api/my/lists/${list.id}`, { token: t, body: { songIds: [s2.id, s1.id] } }), true);
   await step("átnevezés (a slug marad)", () => call("PATCH", `/api/my/lists/${list.id}`, { token: t, body: { name: "Új név" } }), true);

@@ -7,6 +7,7 @@ import { api } from "./client.js";
 import { state, reloadSongsAndLists, tagNames } from "./store.js";
 import { runChecks } from "./checks.js";
 import { tableToSongs, validateName } from "../lib/songs.js";
+import { songKey } from "../lib/match.js";
 import { findSimilarTags } from "../lib/tags.js";
 import { decodeText, parseCsv } from "../lib/csv.js";
 import { readXlsx, sniff, SpreadsheetError } from "../lib/xlsx.js";
@@ -117,6 +118,20 @@ export function renderImport(container) {
       others: p.songs.filter((s) => known.has(s.spotifyId) && !known.get(s.spotifyId).mine).length,
     };
     const total = existing.mine + existing.others;
+    // Ugyanaz az előadó + cím, de más linkkel: nem kerül fel, a meglévő kerül a listára.
+    const byKey = new Map(state.songs.map((s) => [songKey(s), s]));
+    const sameSong = p.songs
+      .map((s) => ({ s, hit: byKey.get(songKey(s)) }))
+      .filter(({ s, hit }) => hit && hit.spotifyId !== s.spotifyId);
+    if (sameSong.length) {
+      append(report, el("div", { class: "box warn" },
+        el("p", {}, el("strong", {}, `${sameSong.length} dal más linkkel már megvan`),
+          " (ugyanaz az előadó és cím). Ezek nem kerülnek fel újra; a listára a meglévő kerül."),
+        el("ul", {}, sameSong.slice(0, 10).map(({ s, hit }) =>
+          el("li", {}, `„${s.title}” – ${s.artist} → meglévő: „${hit.title}” – ${hit.artist} (${hit.releaseYear})`))),
+        sameSong.length > 10 ? el("p", { class: "hint" }, `…és még ${sameSong.length - 10}.`) : null,
+      ));
+    }
     append(report,
       el("div", { class: "box ok" },
         el("p", {}, el("strong", {}, `${p.songs.length} dal rendben`),
@@ -253,6 +268,7 @@ export function renderImport(container) {
           `${r.created} új dal`,
           r.updated ? `${r.updated} frissítve` : null,
           r.skipped ? `${r.skipped} már megvolt (változatlan${r.others ? `, ebből ${r.others} másé` : ""})` : null,
+          r.duplicates?.length ? `${r.duplicates.length} más linkkel már megvolt (nem került fel újra)` : null,
         ].filter(Boolean).join(", "), "."),
         listLine,
       ));

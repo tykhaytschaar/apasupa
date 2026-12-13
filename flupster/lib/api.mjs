@@ -5,6 +5,7 @@
 //   GET  /api/lists              a nem üres listák: slug, name, owner, count, tags, uploadedAt, createdAt, url
 //   GET  /api/lists/<slug>       egy lista az app formátumában (SPEC.md), owner és tags mezővel
 //   GET  /api/tags               a közös tagek használati számmal
+//   GET  /api/library            minden dal és minden lista (a webes felület adatai, belépés nélkül is)
 //   GET  /api/config             a böngészőnek kellő nyilvános beállítások
 // Belépés (e-mail + kód, jelszó nincs):
 //   POST /api/auth/code          { email, captchaToken }
@@ -14,13 +15,15 @@
 //   GET/PUT /api/me              profil (becenév)
 //   GET  /api/songs, POST /api/songs, PATCH /api/songs/<id>, POST /api/songs/delete, POST /api/songs/tags
 //                                (közös dalkészlet: a GET minden dalt ad mine/owner/usedByOthers mezővel;
-//                                 címet, előadót, évet a feltöltő módosít, tagelni bárki tagelhet)
+//                                 címet, előadót, évet a feltöltő módosít, tagelni bárki tagelhet;
+//                                 duplikátum a link és az előadó + cím is, lásd songKey)
 //   POST /api/tags               új közös tag
 //   GET  /api/my/lists, POST /api/my/lists, PATCH|DELETE /api/my/lists/<id>
 //   GET  /api/lookup/spotify?url=…, GET /api/lookup/year?artist=…&title=…
 
 import { slugify, spotifyTrackId, validateName, validateSongs, validateYear, YEAR_SOURCES, MAX_SONGS, MAX_TEXT_LENGTH } from "../public/lib/songs.js";
 import { parseTags, validateTag } from "../public/lib/tags.js";
+import { songKey } from "../public/lib/match.js";
 import { DbError } from "./db/errors.mjs";
 
 export const MAX_BODY_BYTES = 1_000_000;
@@ -197,14 +200,47 @@ export function createApi({ db, verifyCaptcha, lookup, turnstileSiteKey }) {
     if (!["skip", "update"].includes(onExisting)) throw bad("Az onExisting értéke skip vagy update lehet.");
     const { songs, errors } = validateSongs(body.songs);
     if (errors) throw bad("A dalok nem felelnek meg a formátumnak.", { details: errors });
-    const r = await u.saveSongs(songs, { onExisting });
+
+    // Duplikátum előadó + cím szerint is (más linkkel): az ilyen dal nem kerül fel, a
+    // meglévőre mutat (így a belőle készülő lista a meglévőt kapja). A kérésen belüli
+    // ismétlésből az első marad.
+    const known = await db.public.songKeys();
+    const byKey = new Map(known.map((s) => [songKey(s), s]));
+    const firstInBatch = new Map();
+    const keep = [];
+    const duplicates = []; // { spotifyId, title, artist, existing: { id?, title, artist, owner } | null }
+    for (const s of songs) {
+      const key = songKey(s);
+      const hit = byKey.get(key);
+      if (hit && hit.spotifyId !== s.spotifyId) {
+        duplicates.push({ spotifyId: s.spotifyId, title: s.title, artist: s.artist, existing: { id: hit.id, title: hit.title, artist: hit.artist, owner: hit.owner } });
+        continue;
+      }
+      const first = firstInBatch.get(key);
+      if (first && first.spotifyId !== s.spotifyId) {
+        duplicates.push({ spotifyId: s.spotifyId, title: s.title, artist: s.artist, existing: { title: first.title, artist: first.artist, sameUpload: true }, of: first.spotifyId });
+        continue;
+      }
+      firstInBatch.set(key, s);
+      keep.push(s);
+    }
+    const r = keep.length
+      ? await u.saveSongs(keep, { onExisting })
+      : { created: [], updated: [], skipped: [], others: [], idBySpotifyId: {} };
+    const idBySpotifyId = { ...r.idBySpotifyId };
+    for (const d of duplicates) {
+      const id = d.existing.id ?? idBySpotifyId[d.of];
+      if (id) idBySpotifyId[d.spotifyId] = id;
+    }
     return json(200, {
       created: r.created.length,
       updated: r.updated.length,
       skipped: r.skipped.length,
       // A kihagyottakból ennyit más töltött fel (az adatait nem írhatjuk felül).
       others: r.others.length,
-      idBySpotifyId: r.idBySpotifyId,
+      // Más linkkel, de ugyanaz az előadó + cím: nem került fel.
+      duplicates: duplicates.map(({ title, artist, existing }) => ({ title, artist, existing })),
+      idBySpotifyId,
     });
   }
 
@@ -225,6 +261,18 @@ export function createApi({ db, verifyCaptcha, lookup, turnstileSiteKey }) {
       if (!YEAR_SOURCES.includes(patch.yearSource)) throw bad("Ismeretlen yearSource.");
     }
     const tags = "tags" in body ? tagList(body.tags) : null;
+    if ("title" in patch || "artist" in patch) {
+      // Az átnevezés sem hozhat létre duplikátumot (előadó + cím).
+      const known = await db.public.songKeys();
+      const current = known.find((s) => s.id === id);
+      if (current) {
+        const key = songKey({ ...current, ...patch });
+        const hit = known.find((s) => s.id !== id && songKey(s) === key);
+        if (hit) {
+          throw new HttpError(409, `Ez a dal már megvan: „${hit.title}” – ${hit.artist}${hit.owner ? ` (feltöltötte: ${hit.owner})` : ""}.`, { code: "duplicate", existingId: hit.id });
+        }
+      }
+    }
     if (!(await u.updateSong(id, patch))) throw new HttpError(404, "Nincs ilyen dal.");
     if (tags) await u.setSongTags(id, tags);
     return json(200, { ok: true, patch, tags });
@@ -343,6 +391,13 @@ export function createApi({ db, verifyCaptcha, lookup, turnstileSiteKey }) {
         throw new HttpError(410, "A feltöltés mostantól belépéssel, a https://flupster.apasupa.com oldalon működik.");
       }
       throw new HttpError(405, "Nem támogatott metódus.");
+    }
+    if (seg[0] === "library" && seg.length === 1 && method === "GET") {
+      const { songs, lists } = await db.public.library();
+      return json(200, {
+        songs: songs.map((s) => ({ ...s, createdAt: iso(s.createdAt), updatedAt: iso(s.updatedAt) })),
+        lists: lists.map((l) => ({ ...l, createdAt: iso(l.createdAt), updatedAt: iso(l.updatedAt) })),
+      });
     }
     if (seg[0] === "tags" && seg.length === 1 && method === "GET") {
       return json(200, { tags: await db.public.tagUsage() }, publicRead);

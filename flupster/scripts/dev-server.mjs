@@ -19,7 +19,8 @@ const ROOT = new URL("../public/", import.meta.url).pathname;
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".csv": "text/csv" };
 
 let db;
-if (env.SUPABASE_URL && env.SUPABASE_KEY) {
+const MEMORY = !(env.SUPABASE_URL && env.SUPABASE_KEY);
+if (!MEMORY) {
   const { supabaseDb } = await import("../lib/db/supabase.mjs");
   db = supabaseDb({ url: env.SUPABASE_URL, key: env.SUPABASE_KEY });
   console.log(`Supabase: ${env.SUPABASE_URL}`);
@@ -57,6 +58,7 @@ createServer(async (req, res) => {
   const response = await handle(
     new Request(`http://localhost:${PORT}${req.url}`, { method: req.method, headers: req.headers, body }),
   );
-  res.writeHead(response.status, Object.fromEntries(response.headers));
+  // A seed-szkript ebből tudja, hogy memóriabeli szerverre tölt (valódi adatbázisra nem szabad).
+  res.writeHead(response.status, { ...Object.fromEntries(response.headers), "X-Flupster-Db": MEMORY ? "memory" : "supabase" });
   res.end(Buffer.from(await response.arrayBuffer()));
 }).listen(PORT, () => console.log(`Flupster dev: http://localhost:${PORT}`));

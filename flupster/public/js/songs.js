@@ -9,7 +9,7 @@ import { tagPicker, tagChips } from "./tagpicker.js";
 import { lookupSpotify, lookupYear, runChecks, sourceLabel } from "./checks.js";
 import { filterSongs, sortSongs, NO_TAG, NO_LIST } from "../lib/filter.js";
 import { spotifyTrackId, validateName, validateSong } from "../lib/songs.js";
-import { compareWithSpotify } from "../lib/match.js";
+import { compareWithSpotify, songKey } from "../lib/match.js";
 
 const view = {
   filter: { q: "", from: "", to: "", tag: "", listId: "", mine: false },
@@ -308,6 +308,7 @@ export async function openSongEditor(song = null) {
   const year = input({ value: song ? String(song.releaseYear) : "", inputmode: "numeric", maxlength: 4, class: "year-input", disabled: readOnly });
   const spotifyBox = el("div", { class: "lookup", "aria-live": "polite" });
   const yearBox = el("div", { class: "lookup", "aria-live": "polite" });
+  const dupBox = el("div", { class: "lookup", "aria-live": "polite" });
   const picker = tagPicker({ value: song?.tags ?? [] });
   const listBoxes = state.lists.map((l) => el("input", { type: "checkbox", value: l.id, checked: Boolean(song?.listIds.includes(l.id)) }));
   let dialogRef;
@@ -344,7 +345,24 @@ export async function openSongEditor(song = null) {
     if (spotify.artist) artist.value = spotify.artist;
     keepMine = false;
     renderSpotify();
+    checkDuplicate();
     if (!year.value.trim()) findYear();
+  }
+
+  // Duplikátum előadó + cím szerint (más linkkel is): ugyanazt a dalt ne vegyük fel kétszer.
+  let duplicate = null;
+  function checkDuplicate() {
+    duplicate = null;
+    if (readOnly || !title.value.trim() || !artist.value.trim()) return set(dupBox);
+    const key = songKey({ title: title.value, artist: artist.value });
+    const id = spotifyTrackId(url.value);
+    duplicate = state.songs.find((s) => s.id !== song?.id && s.spotifyId !== id && songKey(s) === key) ?? null;
+    if (!duplicate) return set(dupBox);
+    set(dupBox, "warn",
+      el("p", {}, `Ez a dal már megvan a közös dalok között (más linkkel): „${duplicate.title}” – ${duplicate.artist} (${duplicate.releaseYear}), feltöltötte: ${uploader(duplicate)}.`),
+      el("p", {}, "Ugyanaz az előadó és cím nem szerepelhet kétszer. Megnyitva tagelheted és a listáidra teheted."),
+      el("button", { type: "button", class: "btn secondary", onclick: () => { const d = duplicate; dialogRef?.close(); openSongEditor(d); } }, "Megnyitás"),
+    );
   }
 
   let urlTimer;
@@ -371,6 +389,7 @@ export async function openSongEditor(song = null) {
       if (isNew && !title.value.trim()) title.value = r.cleanTitle;
       if (isNew && !artist.value.trim() && r.artist) artist.value = r.artist;
       renderSpotify();
+      checkDuplicate();
       if (isNew && !year.value.trim() && title.value.trim() && artist.value.trim()) findYear();
     } catch (err) {
       if (url.value.trim() !== value) return;
@@ -384,7 +403,8 @@ export async function openSongEditor(song = null) {
     if (!t || !a) return set(yearBox, "info", el("p", {}, "Az évkereséshez add meg a címet és az előadót."));
     set(yearBox, "info", el("p", {}, "Eredeti megjelenési év keresése (MusicBrainz, Discogs)…"));
     try {
-      const r = await lookupYear(a, t);
+      // Az idejére letiltjuk az oldalt: közben ne lehessen az év mezőbe írni vagy menteni.
+      const r = await busy(() => lookupYear(a, t), "Kiadási év keresése…");
       const albumNote = spotify?.albumYear ? ` A Spotify-album éve ${spotify.albumYear}, de az gyakran újrakiadás vagy válogatás.` : "";
       if (r.year == null) {
         return set(yearBox, "info", el("p", {}, `Nem találtam az eredeti évet. Add meg kézzel.${albumNote}`));
@@ -424,6 +444,7 @@ export async function openSongEditor(song = null) {
   for (const f of [title, artist]) f.addEventListener("input", () => {
     keepMine = false;
     renderSpotify();
+    checkDuplicate();
   });
   year.addEventListener("input", () => {
     yearSource = "manual";
@@ -441,6 +462,7 @@ export async function openSongEditor(song = null) {
       el("label", { class: "field" }, el("span", {}, "Cím"), title),
       el("label", { class: "field" }, el("span", {}, "Előadó"), artist),
     ),
+    dupBox,
     el("div", { class: "field" },
       el("label", { for: "song-year" }, el("strong", {}, "Megjelenés éve")),
       el("div", { class: "copy-row" },
@@ -474,6 +496,8 @@ export async function openSongEditor(song = null) {
         url: url.value, title: title.value, artist: artist.value, releaseYear: year.value, tags: picker.value,
       });
       if (errors) return `Javítsd: ${errors.join("; ")}.`;
+      checkDuplicate();
+      if (duplicate) return `Ez a dal már megvan: „${duplicate.title}” – ${duplicate.artist}. Nyisd meg azt, és tedd a listádra.`;
       if (spotify && !keepMine) {
         const cmp = compareWithSpotify(valid, { title: spotify.title, artist: spotify.artist ?? valid.artist });
         if (!cmp.title || !cmp.artist) return "A cím vagy az előadó eltér a Spotify adataitól: vedd át őket, vagy jelöld, hogy a beírt adat marad.";
@@ -501,6 +525,8 @@ export async function openSongEditor(song = null) {
         method: "POST",
         body: { songs: [{ url: valid.url, title: valid.title, artist: valid.artist, releaseYear: valid.releaseYear, tags: valid.tags, yearSource }] },
       });
+      const dup = res.duplicates?.[0]?.existing;
+      if (dup) throw new Error(`Ez a dal már megvan: „${dup.title}” – ${dup.artist}${dup.owner ? ` (feltöltötte: ${dup.owner})` : ""}.`);
       if (res.skipped) throw new Error("Ez a dal már megvan a közös dalok között.");
       id = res.idBySpotifyId[valid.spotifyId];
     } else if (readOnly) {

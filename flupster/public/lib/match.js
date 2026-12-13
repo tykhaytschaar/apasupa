@@ -60,3 +60,13 @@ export function compareWithSpotify(given, spotify) {
     splitArtists(given.artist).some((g) => spotifyParts.includes(g) || spotifyParts.some((s) => similarity(g, s) >= TITLE_MATCH));
   return { title, artist };
 }
+
+/**
+ * Duplikátum-kulcs: ugyanaz a dal, ha az előadó és a cím megegyezik. Nem számít a kis- és
+ * nagybetű, az ékezet, az írásjel, az előadó előtti „The” és a cím végi remaster-toldalék
+ * („Song - 2011 Remaster”). Más Spotify-link (kislemez, album, válogatás) ugyanarra a dalra
+ * így is duplikátum.
+ */
+export function songKey({ title, artist }) {
+  return `${stripThe(fold(artist))}\u0000${fold(cleanSpotifyTitle(title))}`;
+}

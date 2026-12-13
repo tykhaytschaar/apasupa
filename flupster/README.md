@@ -28,9 +28,12 @@ Supabase-projektben vannak. A beállítás lépései: [TEENDOK.md](TEENDOK.md).
   feltöltött dalok kihagyhatók vagy frissíthetők, a más által feltöltöttek változatlanok
   maradnak (de a listára felkerülnek); feltöltés előtt futtatható Spotify- és évellenőrzés; lista is
   készülhet belőle.
-- **Listáim**: létrehozás, átnevezés (a letöltési link nem változik), dalok fel/le (keresés az
-  összes dal között), törlés.
-- **Összes lista**: a nyilvános katalógus készítővel, dalszámmal, tagekkel; szűrhető.
+- **Listák**: mindenki listája egy helyen (belépés nélkül is, akkor csak olvasható), készítővel,
+  dalszámmal, tagekkel; szűrhető. Egy lista saját nézetben nyílik (`#lists/<id>`): a sajátnál bal
+  oldalt a listán lévő dalok ABC-sorrendben, jobb oldalt a közös dalkészlet keresője (cím/előadó,
+  tag, év); a változás a „Mentés”-sel egyben megy fel (a letöltési link átnevezéskor sem változik).
+- **Betöltés**: a közös adat (`GET /api/library`) az oldal megnyitásakor, belépés nélkül is
+  elindul; az utolsó letöltés a böngészőben marad, így újranyitáskor azonnal látszik.
 
 ## Táblázat formátuma
 
@@ -60,6 +63,7 @@ Nyilvános (CORS-nyitott, `Cache-Control: no-cache`), az app ezeket használja:
 | `GET /api/lists` | `{"lists": [{"slug", "name", "owner", "count", "tags", "uploadedAt", "createdAt", "url"}]}`, a legutóbb változott elöl; az üres lista nem szerepel |
 | `GET /api/lists/<slug>` | `{"name", "owner", "uploadedAt", "tags", "songs": [{"url", "title", "artist", "releaseYear", "tags"}]}` (a régi formátum bővítve) |
 | `GET /api/tags` | `{"tags": [{"name", "count"}]}` |
+| `GET /api/library` | `{"songs": [{"id", "ownerId", "owner", "spotifyId", "title", "artist", "releaseYear", "yearSource", "tags", …}], "lists": [{"id", "ownerId", "owner", "slug", "name", "songIds", …}]}` – a webes felület adata, az üres listákkal együtt |
 
 `owner` a készítő beceneve (vagy `null`), a lista `tags` mezője a dalai leggyakoribb (max. 8) tagje.
 `POST /api/lists` (a régi feltöltés) `410`-et ad.
@@ -99,7 +103,7 @@ mindent; a linkeket kanonikus `https://open.spotify.com/track/<ID>` alakra hozza
 | Útvonal | Szerep |
 | --- | --- |
 | `public/index.html`, `public/app.js`, `public/style.css` | A felület (build nélkül, ES modulok) |
-| `public/js/` | Nézetek: belépés, Dalok, Listáim, Import, Összes lista, ellenőrzés, tagválasztó, API-kliens |
+| `public/js/` | Nézetek: belépés, Dalok, Listák (áttekintés és egy lista), Import, ellenőrzés, tagválasztó, adattár, API-kliens |
 | `public/lib/songs.js` | Formátum és validáció, a böngésző és a szerver is ezt használja |
 | `public/lib/tags.js`, `match.js`, `text.js`, `filter.js` | Tagek és hasonlóság, Spotify-egyeztetés, szűrés |
 | `public/lib/csv.js`, `xlsx.js`, `xls.js` | Függőség nélküli CSV-, xlsx- és xls-olvasó |
@@ -121,7 +125,8 @@ Az adatbázis-műveletek a felhasználó tokenjével futnak, így az RLS másodi
 ```sh
 npm install    # @supabase/supabase-js
 npm test       # tesztek
-npm run dev    # http://localhost:8888
+npm run dev    # http://localhost:8888 (memóriában; belépés bármely címmel, 123456 kóddal)
+npm run seed   # másik terminálban: az éles oldal nyilvános listái tesztadatnak (PORT=… ha más a port)
 ```
 
 A dev szerver alapból memóriában tárol (újraindításkor kiürül): bármely e-mail címmel a

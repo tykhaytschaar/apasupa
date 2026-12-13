@@ -1,38 +1,57 @@
 // A feltöltő felület belépési pontja: belépés, fülek, fiók (becenév, kilépés).
 
-import { $, el, toast, fill } from "./js/dom.js";
+import { $, el, toast, fill, busy } from "./js/dom.js";
 import { api, getSession, logout, onLogout } from "./js/client.js";
-import { state, subscribe, reloadAll, reset } from "./js/store.js";
+import { state, subscribe, reset, refresh, loadCached, loadLibrary, loadProfile, reloadTags, applyNickname } from "./js/store.js";
 import { renderLogin, editNickname } from "./js/login.js";
 import { renderSongs } from "./js/songs.js";
 import { renderLists } from "./js/lists.js";
 import { renderImport } from "./js/import.js";
-import { renderCatalog } from "./js/catalog.js";
 import { updateTagDatalist } from "./js/tagpicker.js";
 
-const TABS = ["songs", "lists", "import", "catalog"];
-const catalog = renderCatalog($("#catalog"));
+// Útvonalak: #songs, #import, #lists, #lists/<id>. Belépés nélkül csak a belépés látszik
+// (a cím megmarad, így egy listára mutató link belépés után oda visz).
+const TABS = ["songs", "lists", "import"];
+const loggedIn = () => Boolean(getSession());
+const listsView = renderLists($("#panel-lists"), { loggedIn });
+let currentHash = null;
 
-function showTab(name) {
-  if (!TABS.includes(name)) name = "songs";
+async function route() {
+  const target = location.hash;
+  // A megnyitott lista mentetlen változásait ne veszítsük el szó nélkül.
+  if (currentHash?.startsWith("#lists/") && target !== currentHash && !(await listsView.canLeave())) {
+    history.replaceState(null, "", currentHash);
+    return;
+  }
+  if (!loggedIn()) {
+    for (const t of TABS) $(`#panel-${t}`).hidden = true;
+    listsView.show(null);
+    currentHash = null;
+    return;
+  }
+  const [tab, id] = target.slice(1).split("/");
+  const name = TABS.includes(tab) ? tab : "songs";
   for (const t of TABS) {
     const selected = t === name;
     $(`#tab-${t}`).setAttribute("aria-selected", String(selected));
     $(`#tab-${t}`).tabIndex = selected ? 0 : -1;
     $(`#panel-${t}`).hidden = !selected;
   }
-  if (location.hash !== `#${name}`) history.replaceState(null, "", `#${name}`);
-  if (name === "catalog") catalog.load();
+  const listId = name === "lists" && id ? id : null;
+  listsView.show(listId);
+  currentHash = `#${name}${listId ? `/${listId}` : ""}`;
+  if (location.hash !== currentHash) history.replaceState(null, "", currentHash);
 }
+window.addEventListener("hashchange", route);
 
 for (const btn of document.querySelectorAll("[role=tab]")) {
-  btn.addEventListener("click", () => showTab(btn.dataset.tab));
+  btn.addEventListener("click", () => (location.hash = `#${btn.dataset.tab}`));
   btn.addEventListener("keydown", (e) => {
     const i = TABS.indexOf(btn.dataset.tab);
     const next = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : null;
     if (next == null) return;
     const t = TABS[(next + TABS.length) % TABS.length];
-    showTab(t);
+    location.hash = `#${t}`;
     $(`#tab-${t}`).focus();
   });
 }
@@ -55,7 +74,7 @@ async function changeNickname({ first = false } = {}) {
   const profile = await editNickname(state.profile?.nickname, saveNickname, { first });
   if (profile) {
     state.profile = profile;
-    renderAccount();
+    applyNickname(profile.nickname);
     toast(profile.nickname ? `Becenév: ${profile.nickname}` : "Becenév törölve.");
   }
 }
@@ -63,25 +82,29 @@ async function changeNickname({ first = false } = {}) {
 function showLoggedOut() {
   $("#tabs").hidden = true;
   $("#login-section").hidden = false;
-  for (const t of TABS) $(`#panel-${t}`).hidden = t !== "catalog";
   document.body.classList.add("logged-out");
-  renderLogin($("#login"), { onLoggedIn: (profile) => enter({ first: !profile.nickname }) });
-  catalog.load();
+  renderLogin($("#login"), {
+    onLoggedIn: (profile) => {
+      state.profile = profile;
+      enter({ first: !profile.nickname });
+    },
+  });
+  route();
 }
 
 async function enter({ first = false } = {}) {
-  try {
-    await reloadAll();
-  } catch (err) {
-    if (err.status === 401) return showLoggedOut();
-    toast(err.message, "error");
-    return;
-  }
   document.body.classList.remove("logged-out");
   $("#login-section").hidden = true;
   $("#tabs").hidden = false;
-  showTab(location.hash.slice(1));
-  if (first) changeNickname({ first: true });
+  refresh(); // az új munkamenettel számolja újra, mi a saját
+  route();
+  const profile = state.profile ? null : loadProfile().catch((err) => {
+    if (err.status !== 401) toast(err.message, "error"); // 401: a kliens kijelentkeztet (onLogout)
+  });
+  // A közös adat már a belépés előtt elindult; ha még nincs meg (és gyorsítótárban sem volt), megvárjuk.
+  if (!state.library) await busy(() => libraryReady, "Betöltés…");
+  await profile;
+  if (first && loggedIn()) changeNickname({ first: true });
 }
 
 subscribe(() => {
@@ -94,8 +117,14 @@ onLogout(() => {
 });
 
 renderSongs($("#panel-songs"));
-renderLists($("#panel-lists"));
 renderImport($("#panel-import"));
+
+// Az adatok betöltése rögtön indul, belépéstől függetlenül; a legutóbbi adat azonnal látszik.
+loadCached();
+const libraryReady = loadLibrary().catch((err) => {
+  if (!state.library) toast(`Az adatok nem tölthetők be (${err.message}).`, "error");
+});
+reloadTags().catch(() => {});
 
 if (getSession()) enter();
 else showLoggedOut();

@@ -104,6 +104,46 @@ export function supabaseDb({ url, key }) {
     async listDetail(slug) {
       return (await run(anon.rpc("list_detail", { p_slug: slug }))) ?? null;
     },
+    // A duplikátum-ellenőrzéshez: minden dal azonosítója, linkje, címe, előadója és feltöltője.
+    async songKeys() {
+      const [songs, profiles] = await Promise.all([
+        fetchAll(() => anon.from("songs").select("id, owner_id, spotify_id, title, artist").order("id")),
+        fetchAll(() => anon.from("profiles").select("id, nickname").order("id")),
+      ]);
+      const nickname = new Map(profiles.map((p) => [p.id, p.nickname]));
+      return songs.map((s) => ({ id: s.id, spotifyId: s.spotify_id, title: s.title, artist: s.artist, owner: nickname.get(s.owner_id) ?? null }));
+    },
+    // A teljes közös adat (minden dal és minden lista, az üresek is): a webes felület ebből dolgozik.
+    // Mind nyilvánosan olvasható tábla (RLS: public read), az anon kulccsal megy.
+    async library() {
+      const [songs, tagRows, lists, listRows, profiles] = await Promise.all([
+        fetchAll(() =>
+          anon.from("songs")
+            .select("id, owner_id, spotify_id, title, artist, release_year, year_source, created_at, updated_at")
+            .order("created_at").order("id"),
+        ),
+        fetchAll(() => anon.from("song_tags").select("song_id, tags(name)").order("song_id").order("tag_id")),
+        fetchAll(() => anon.from("lists").select("id, owner_id, slug, name, created_at, updated_at").order("id")),
+        fetchAll(() => anon.from("list_songs").select("list_id, song_id").order("list_id").order("position").order("song_id")),
+        fetchAll(() => anon.from("profiles").select("id, nickname").order("id")),
+      ]);
+      const nickname = new Map(profiles.map((p) => [p.id, p.nickname]));
+      const tagsBySong = new Map();
+      for (const r of tagRows) tagsBySong.set(r.song_id, [...(tagsBySong.get(r.song_id) ?? []), r.tags.name]);
+      const songsByList = new Map();
+      for (const r of listRows) songsByList.set(r.list_id, [...(songsByList.get(r.list_id) ?? []), r.song_id]);
+      return {
+        songs: songs.map((s) => ({
+          id: s.id, ownerId: s.owner_id, owner: nickname.get(s.owner_id) ?? null, spotifyId: s.spotify_id,
+          title: s.title, artist: s.artist, releaseYear: s.release_year, yearSource: s.year_source,
+          tags: (tagsBySong.get(s.id) ?? []).sort(), createdAt: s.created_at, updatedAt: s.updated_at,
+        })),
+        lists: lists.map((l) => ({
+          id: l.id, ownerId: l.owner_id, owner: nickname.get(l.owner_id) ?? null, slug: l.slug, name: l.name,
+          songIds: songsByList.get(l.id) ?? [], createdAt: l.created_at, updatedAt: l.updated_at,
+        })),
+      };
+    },
     async tagUsage() {
       const rows = await run(anon.rpc("tag_usage"));
       return rows.map((r) => ({ name: r.name, count: r.song_count }));

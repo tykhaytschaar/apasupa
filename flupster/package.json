@@ -8,7 +8,8 @@
   },
   "scripts": {
     "test": "node --test test/",
-    "dev": "node scripts/dev-server.mjs"
+    "dev": "node scripts/dev-server.mjs",
+    "seed": "node scripts/seed-dev.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0"

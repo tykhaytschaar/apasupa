@@ -32,18 +32,21 @@ export function renderLogin(container, { onLoggedIn }) {
   const sendBtn = el("button", { class: "btn", type: "submit", disabled: true }, "Kód kérése");
   const verifyBtn = el("button", { class: "btn", type: "submit" }, "Belépés");
 
+  // A mező és a gomb egy sorban (ha kifér); a captcha alatta, a gomb addig tiltott.
   const stepEmail = el("form", { class: "login-step", novalidate: true },
-    el("label", { class: "field" }, el("span", {}, "E-mail cím"), email),
+    el("div", { class: "field" },
+      el("label", { for: "login-email" }, el("strong", {}, "E-mail cím")),
+      el("div", { class: "inline-row" }, email, sendBtn),
+    ),
     captchaBox,
-    sendBtn,
   );
   const stepCode = el("form", { class: "login-step", novalidate: true, hidden: true },
     el("p", {}, "Küldtünk egy belépőkódot a(z) ", el("strong", { class: "sent-to" }), " címre. A levél pár perc alatt megérkezik; nézd meg a spam mappát is."),
-    el("label", { class: "field" }, el("span", {}, "A kód a levélből"), code),
-    el("div", { class: "copy-row" },
-      verifyBtn,
-      el("button", { class: "btn secondary", type: "button", onclick: () => showStep("email") }, "Másik cím / új kód"),
+    el("div", { class: "field" },
+      el("label", { for: "login-code" }, el("strong", {}, "A kód a levélből")),
+      el("div", { class: "inline-row" }, code, verifyBtn),
     ),
+    el("button", { class: "btn secondary", type: "button", onclick: () => showStep("email") }, "Másik cím / új kód"),
   );
 
   fill(container,

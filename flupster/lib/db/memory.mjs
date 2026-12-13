@@ -119,6 +119,24 @@ export function memoryDb({ now = () => new Date(), onCode = () => {}, fixedCode 
         }),
       };
     },
+    // A duplikátum-ellenőrzéshez: minden dal azonosítója, linkje, címe, előadója és feltöltője.
+    async songKeys() {
+      return [...songs.values()].map((s) => ({ id: s.id, spotifyId: s.spotifyId, title: s.title, artist: s.artist, owner: nicknameOf(s.ownerId) }));
+    },
+    // A teljes közös adat (minden dal és minden lista, az üresek is): a webes felület ebből dolgozik.
+    async library() {
+      return {
+        songs: [...songs.values()].map((s) => ({
+          id: s.id, ownerId: s.ownerId, owner: nicknameOf(s.ownerId), spotifyId: s.spotifyId, title: s.title,
+          artist: s.artist, releaseYear: s.releaseYear, yearSource: s.yearSource, tags: tagsOf(s.id),
+          createdAt: s.createdAt, updatedAt: s.updatedAt,
+        })),
+        lists: [...lists.values()].map((l) => ({
+          id: l.id, ownerId: l.ownerId, owner: nicknameOf(l.ownerId), slug: l.slug, name: l.name,
+          songIds: [...l.songIds], createdAt: l.createdAt, updatedAt: l.updatedAt,
+        })),
+      };
+    },
     async tagUsage() {
       const counts = new Map([...tags.keys()].map((t) => [t, 0]));
       for (const set of songTags.values()) for (const t of set) counts.set(t, counts.get(t) + 1);
