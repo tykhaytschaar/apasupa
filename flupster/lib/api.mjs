@@ -19,7 +19,7 @@
 //                                 duplikátum a link és az előadó + cím is, lásd songKey)
 //   POST /api/tags               új közös tag
 //   GET  /api/my/lists, POST /api/my/lists, PATCH|DELETE /api/my/lists/<id>
-//   GET  /api/lookup/spotify?url=…, GET /api/lookup/year?artist=…&title=…
+//   GET  /api/lookup/spotify?url=…, GET /api/lookup/year?artist=…&title=…[&quick=1]
 
 import { slugify, spotifyTrackId, validateName, validateSongs, validateYear, YEAR_SOURCES, MAX_SONGS, MAX_TEXT_LENGTH } from "../public/lib/songs.js";
 import { parseTags, validateTag } from "../public/lib/tags.js";
@@ -357,7 +357,7 @@ export function createApi({ db, verifyCaptcha, lookup, turnstileSiteKey }) {
     if (!title || !artist || title.length > MAX_TEXT_LENGTH || artist.length > MAX_TEXT_LENGTH) {
       throw bad("Add meg a címet és az előadót.");
     }
-    return json(200, await lookup.originalYear({ artist, title }));
+    return json(200, await lookup.originalYear({ artist, title }, { quick: url.searchParams.get("quick") === "1" }));
   }
 
   // ---- Útválasztás -----------------------------------------------------------------------

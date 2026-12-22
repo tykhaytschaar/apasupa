@@ -19,7 +19,9 @@ Supabase-projektben vannak. A beállítás lépései: [TEENDOK.md](TEENDOK.md).
   rendezéssel, tömeges műveletekkel (tag fel/le, listára tesz, új lista a kijelöltekből,
   ellenőrzés, törlés).
 - **Új dal űrlapon**: a Spotify linkből jön a cím és az előadó; ha a beírt adat eltér attól,
-  amit a Spotify a linkhez mutat, rákérdez (átveszi, vagy marad a beírt). Az eredeti
+  amit a Spotify a linkhez mutat, rákérdez (átveszi, vagy marad a beírt). A link beillesztésekor az üres mezők
+  maguktól kitöltődnek (előbb a Spotify, utána az évkeresés), közben az oldal le van tiltva;
+  mindkét lekérdezés 5 mp után feladja, és a saját gombjával újraindítható. Az eredeti
   megjelenési évet a MusicBrainzről keresi, ha ott nincs (és van token), a Discogsról.
   Eltérő évnél javasol, nem ír felül.
 - **Közös tagek**: bárki felvehet újat; ha nagyon hasonló már van („hiphop” ~ „hip-hop”,
@@ -77,7 +79,7 @@ Belépés és a felület végpontjai (`Authorization: Bearer <accessToken>`): `P
 `/api/auth/verify`, `/api/auth/refresh`; `GET|PUT /api/me`; `GET|POST /api/songs`,
 `PATCH /api/songs/<id>`, `POST /api/songs/delete`, `POST /api/songs/tags`; `POST /api/tags`;
 `GET|POST /api/my/lists`, `PATCH|DELETE /api/my/lists/<id>`; `GET /api/lookup/spotify?url=`,
-`GET /api/lookup/year?artist=&title=`. A részletek a `lib/api.mjs` fejlécében.
+`GET /api/lookup/year?artist=&title=` (`quick=1`: a lassú MusicBrainz helyett 2,8 mp után a Discogs jön). A részletek a `lib/api.mjs` fejlécében.
 
 Hibák: `400` rossz JSON, `401` belépés kell, `403` captcha, `404`, `405`, `409` foglalt
 (becenév), `410`, `413` túl nagy, `422` formátumhiba (`details`), `429` túl sok kérés,
@@ -105,7 +107,7 @@ mindent; a linkeket kanonikus `https://open.spotify.com/track/<ID>` alakra hozza
 | `public/index.html`, `public/app.js`, `public/style.css` | A felület (build nélkül, ES modulok) |
 | `public/js/` | Nézetek: belépés, Dalok, Listák (áttekintés és egy lista), Import, ellenőrzés, tagválasztó, adattár, API-kliens |
 | `public/lib/songs.js` | Formátum és validáció, a böngésző és a szerver is ezt használja |
-| `public/lib/tags.js`, `match.js`, `text.js`, `filter.js` | Tagek és hasonlóság, Spotify-egyeztetés, szűrés |
+| `public/lib/tags.js`, `match.js`, `text.js`, `filter.js`, `timeout.js` | Tagek és hasonlóság, Spotify-egyeztetés, szűrés, időkorlát |
 | `public/lib/csv.js`, `xlsx.js`, `xls.js` | Függőség nélküli CSV-, xlsx- és xls-olvasó |
 | `lib/api.mjs` | Az API (adatréteg, captcha és lookup kívülről beadva) |
 | `lib/db/supabase.mjs`, `lib/db/memory.mjs` | Adatréteg: Supabase (élesben) és memóriabeli (dev, tesztek) |

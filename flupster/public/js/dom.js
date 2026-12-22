@@ -44,20 +44,31 @@ const BUSY_DELAY_MS = 150; // a gyors műveleteknél ne villanjon fel
 let busyCount = 0;
 let busyTimer = null;
 let busyDialog = null;
+let busyLabel = "";
+
+function setBusyLabel(label) {
+  busyLabel = label;
+  if (!busyDialog) return;
+  busyDialog.setAttribute("aria-label", label);
+  $(".busy-label", busyDialog).textContent = label;
+}
 
 /**
  * A művelet idejére elsötétíti és letiltja az oldalt (forgó lemez + felirat), így nem lehet
  * közben újra kattintani. Modális <dialog>, ezért a már nyitott ablakok fölé is kerül, és a
- * billentyűzetet is elfogja. Egymásba ágyazható. Visszaadja a művelet eredményét.
+ * billentyűzetet is elfogja. Egymásba ágyazható (a belső
+ * művelet alatt annak a felirata látszik). Visszaadja a művelet eredményét.
  */
 export async function busy(fn, label = "Egy pillanat…") {
   busyCount++;
+  const outerLabel = busyLabel;
+  setBusyLabel(label);
   if (busyCount === 1) {
     busyTimer = setTimeout(() => {
-      busyDialog = el("dialog", { class: "busy-overlay", "aria-label": label },
+      busyDialog = el("dialog", { class: "busy-overlay", "aria-label": busyLabel },
         el("div", { class: "busy-box", role: "status", "aria-live": "polite" },
           el("span", { class: "busy-disc", "aria-hidden": "true" }),
-          el("span", { class: "busy-label" }, label),
+          el("span", { class: "busy-label" }, busyLabel),
         ),
       );
       busyDialog.addEventListener("cancel", (e) => e.preventDefault()); // Esc ne zárja be
@@ -69,6 +80,7 @@ export async function busy(fn, label = "Egy pillanat…") {
     return await fn();
   } finally {
     busyCount--;
+    setBusyLabel(busyCount ? outerLabel : "");
     if (busyCount === 0) {
       clearTimeout(busyTimer);
       busyDialog?.close();

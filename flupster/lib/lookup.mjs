@@ -7,9 +7,11 @@
 import { DbError } from "./db/errors.mjs";
 import { coreTitle, splitArtists, cleanSpotifyTitle, primaryArtist } from "../public/lib/match.js";
 import { fold, similarity } from "../public/lib/text.js";
+import { withTimeout } from "../public/lib/timeout.js";
 
 export const USER_AGENT = "FlupsterImporter/2.0 ( https://flupster.apasupa.com )";
 const MB_INTERVAL_MS = 1100;
+const MB_QUICK_MS = 2800; // gyors keresésnél ennyi jut a MusicBrainzre, hogy a Discogs is beleférjen 5 mp-be
 const MB_PAGE = 100;
 const MB_MAX_PAGES = 3;
 const CACHE_TTL_MS = 24 * 3600 * 1000;
@@ -144,13 +146,14 @@ export function createLookup({
     });
   }
 
-  async function musicBrainzPage(query, offset) {
+  async function musicBrainzPage(query, offset, signal) {
     for (let attempt = 0; attempt < 3; attempt++) {
       const wait = mbNext - clock();
       if (wait > 0) await sleep(wait);
+      signal?.throwIfAborted(); // lejárt az idő: ne terheljük tovább
       mbNext = clock() + MB_INTERVAL_MS;
       const url = `https://musicbrainz.org/ws/2/recording?fmt=json&limit=${MB_PAGE}&offset=${offset}&query=${encodeURIComponent(query)}`;
-      const res = await fetchImpl(url, { headers: { "User-Agent": USER_AGENT, Accept: "application/json" } });
+      const res = await fetchImpl(url, { headers: { "User-Agent": USER_AGENT, Accept: "application/json" }, signal });
       if (res.ok) return res.json();
       if (res.status !== 503 && res.status !== 429) break;
       mbNext = clock() + MB_INTERVAL_MS * (attempt + 2); // túlterhelés: lassítunk
@@ -158,13 +161,13 @@ export function createLookup({
     throw new DbError("unavailable", "A MusicBrainz most nem érhető el.");
   }
 
-  async function musicBrainzYear({ artist, title }) {
+  async function musicBrainzYear({ artist, title }, signal) {
     // A fő előadóra keresünk: a többes előadó a MusicBrainzen más alakban szerepelhet
     // („A, B, C” ↔ „A & B feat. C”); az egyezést utána bármelyik előadó adhatja.
     const query = `recording:${lucene(searchTitle(title))} AND artist:${lucene(primaryArtist(artist))}`;
     const recordings = [];
     for (let page = 0; page < MB_MAX_PAGES; page++) {
-      const data = await musicBrainzPage(query, page * MB_PAGE);
+      const data = await musicBrainzPage(query, page * MB_PAGE, signal);
       const got = data.recordings ?? [];
       recordings.push(...got);
       // A találatok pontszám szerint jönnek; a gyengébbek közt már nem lesz egyező cím.
@@ -189,15 +192,18 @@ export function createLookup({
 
   /**
    * Az eredeti megjelenési év. Visszaad: { year, source, match } vagy { year: null, tried, errors }.
+   * quick: ha van Discogs is, a lassú MusicBrainzre csak MB_QUICK_MS-ig vár.
    */
-  async function originalYear({ artist, title }) {
+  async function originalYear({ artist, title }, { quick = false } = {}) {
     const key = `y:${coreTitle(title)}|${splitArtists(artist).join(",")}`;
     return cached(key, async () => {
       const tried = [];
       const errors = [];
       try {
         tried.push("musicbrainz");
-        const mb = await musicBrainzYear({ artist, title });
+        const mb = quick && discogsToken
+          ? await withTimeout((signal) => musicBrainzYear({ artist, title }, signal), MB_QUICK_MS, "A MusicBrainz nem válaszolt időben.")
+          : await musicBrainzYear({ artist, title });
         if (mb) return { year: mb.year, source: "musicbrainz", match: mb };
       } catch (err) {
         errors.push(err.message);

@@ -5,14 +5,23 @@
 import { el, modal, fill } from "./dom.js";
 import { api } from "./client.js";
 import { compareWithSpotify } from "../lib/match.js";
+import { withTimeout } from "../lib/timeout.js";
 
 const SPOTIFY_CONCURRENCY = 4;
 const SOURCE_LABEL = { musicbrainz: "MusicBrainz", discogs: "Discogs" };
 export const sourceLabel = (s) => SOURCE_LABEL[s] ?? "kézi";
 
-export const lookupSpotify = (url) => api(`/api/lookup/spotify?url=${encodeURIComponent(url)}`);
-export const lookupYear = (artist, title) =>
-  api(`/api/lookup/year?${new URLSearchParams({ artist, title })}`);
+const LOOKUP_TIMEOUT_MS = 5000; // a dal űrlapján ennyit várunk egy lekérdezésre
+
+const lookupSpotify = (url, signal) =>
+  api(`/api/lookup/spotify?url=${encodeURIComponent(url)}`, { signal });
+const lookupYear = (artist, title) => api(`/api/lookup/year?${new URLSearchParams({ artist, title })}`);
+
+// Az űrlap lekérdezései időkorláttal. A quick jelzi a szervernek, hogy ebbe a Discogsnak is bele
+// kell férnie. A tömeges ellenőrzés (runChecks) korlát nélkül megy, ott az alaposság a fontosabb.
+export const quickLookupSpotify = (url) => withTimeout((signal) => lookupSpotify(url, signal), LOOKUP_TIMEOUT_MS);
+export const quickLookupYear = (artist, title) =>
+  withTimeout((signal) => api(`/api/lookup/year?${new URLSearchParams({ artist, title, quick: "1" })}`, { signal }), LOOKUP_TIMEOUT_MS);
 
 /**
  * @param {Array<{ key, url, title, artist, releaseYear }>} items

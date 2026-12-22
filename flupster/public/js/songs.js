@@ -6,7 +6,7 @@ import { el, modal, confirmDialog, promptDialog, toast, fill, busy } from "./dom
 import { api } from "./client.js";
 import { state, subscribe, reloadSongsAndLists, songById } from "./store.js";
 import { tagPicker, tagChips } from "./tagpicker.js";
-import { lookupSpotify, lookupYear, runChecks, sourceLabel } from "./checks.js";
+import { quickLookupSpotify, quickLookupYear, runChecks, sourceLabel } from "./checks.js";
 import { filterSongs, sortSongs, NO_TAG, NO_LIST } from "../lib/filter.js";
 import { spotifyTrackId, validateName, validateSong } from "../lib/songs.js";
 import { compareWithSpotify, songKey } from "../lib/match.js";
@@ -366,7 +366,14 @@ export async function openSongEditor(song = null) {
   }
 
   let urlTimer;
-  async function checkUrl() {
+  /**
+   * A link ellenőrzése és az üres mezők kitöltése: előbb a Spotify (cím, előadó), utána az év.
+   * Közben az oldal le van tiltva; silent esetén (meglévő dal megnyitása) a háttérben fut, és
+   * csak az eltérést jelzi.
+   */
+  async function checkUrl({ silent = false } = {}) {
+    clearTimeout(urlTimer);
+    if (!dialogRef?.open) return; // a késleltetés alatt bezárták az ablakot
     spotify = null;
     keepMine = false;
     const value = url.value.trim();
@@ -381,19 +388,33 @@ export async function openSongEditor(song = null) {
         el("button", { type: "button", class: "btn secondary", onclick: () => { dialogRef?.close(); openSongEditor(existing); } }, "Megnyitás"),
       );
     }
+    if (silent) return querySpotify(value, false);
+    await busy(async () => {
+      const known = await querySpotify(value, true);
+      // Ha a Spotify nem válaszolt, de a cím és az előadó kézzel megvan, az év attól még kereshető.
+      if (known && !year.value.trim() && title.value.trim() && artist.value.trim()) await findYear();
+    }, "Spotify-adatok lekérése…");
+  }
+
+  /** Visszaad: false, ha a link biztosan rossz, vagy közben átírták. */
+  async function querySpotify(value, fillEmpty) {
     set(spotifyBox, "info", el("p", {}, "Spotify-adatok lekérése…"));
     try {
-      const r = await lookupSpotify(value);
-      if (url.value.trim() !== value) return; // közben átírták
+      const r = await quickLookupSpotify(value);
+      if (url.value.trim() !== value) return false; // közben átírták
       spotify = r;
-      if (isNew && !title.value.trim()) title.value = r.cleanTitle;
-      if (isNew && !artist.value.trim() && r.artist) artist.value = r.artist;
+      if (fillEmpty && !title.value.trim()) title.value = r.cleanTitle;
+      if (fillEmpty && !artist.value.trim() && r.artist) artist.value = r.artist;
       renderSpotify();
       checkDuplicate();
-      if (isNew && !year.value.trim() && title.value.trim() && artist.value.trim()) findYear();
+      return true;
     } catch (err) {
-      if (url.value.trim() !== value) return;
-      set(spotifyBox, err.status === 404 ? "error" : "info", el("p", {}, err.status === 404 ? err.message : `A Spotify-adatok most nem érhetők el (${err.message}). Mentheted így is.`));
+      if (url.value.trim() !== value) return false;
+      const notFound = err.status === 404;
+      set(spotifyBox, notFound ? "error" : "info", el("p", {}, notFound
+        ? err.message
+        : `A Spotify-adatok most nem érhetők el (${err.message}). Próbáld újra a „Spotify-adatok lekérése” gombbal, vagy töltsd ki kézzel.`));
+      return !notFound;
     }
   }
 
@@ -404,7 +425,7 @@ export async function openSongEditor(song = null) {
     set(yearBox, "info", el("p", {}, "Eredeti megjelenési év keresése (MusicBrainz, Discogs)…"));
     try {
       // Az idejére letiltjuk az oldalt: közben ne lehessen az év mezőbe írni vagy menteni.
-      const r = await busy(() => lookupYear(a, t), "Kiadási év keresése…");
+      const r = await busy(() => quickLookupYear(a, t), "Kiadási év keresése…");
       const albumNote = spotify?.albumYear ? ` A Spotify-album éve ${spotify.albumYear}, de az gyakran újrakiadás vagy válogatás.` : "";
       if (r.year == null) {
         return set(yearBox, "info", el("p", {}, `Nem találtam az eredeti évet. Add meg kézzel.${albumNote}`));
@@ -431,14 +452,15 @@ export async function openSongEditor(song = null) {
         );
       }
     } catch (err) {
-      set(yearBox, "info", el("p", {}, `Az évkeresés most nem sikerült (${err.message}).`));
+      set(yearBox, "info", el("p", {}, `Az évkeresés most nem sikerült (${err.message}). Próbáld újra az „Eredeti év keresése” gombbal, vagy add meg kézzel.`));
     }
   }
 
   if (isNew) {
-    url.addEventListener("input", () => {
+    url.addEventListener("input", (e) => {
       clearTimeout(urlTimer);
-      urlTimer = setTimeout(checkUrl, 400);
+      // Beillesztésnél azonnal, gépelésnél csak a szünetben.
+      urlTimer = setTimeout(checkUrl, e.inputType === "insertFromPaste" ? 0 : 400);
     });
   }
   for (const f of [title, artist]) f.addEventListener("input", () => {
@@ -456,7 +478,13 @@ export async function openSongEditor(song = null) {
       ? el("div", { class: "box info" },
           el("p", {}, `Ezt a dalt ${song.owner ? `${song.owner} töltötte fel` : "más töltötte fel"}: a címét, előadóját és évét csak ő módosíthatja. Tagelni és a listáidra tenni te is tudod.`))
       : null,
-    el("label", { class: "field" }, el("span", {}, "Spotify link"), url),
+    el("div", { class: "field" },
+      el("label", { for: "song-url" }, el("strong", {}, "Spotify link")),
+      el("div", { class: "copy-row" },
+        Object.assign(url, { id: "song-url" }),
+        el("button", { type: "button", class: "btn secondary", onclick: () => checkUrl(), disabled: readOnly }, "Spotify-adatok lekérése"),
+      ),
+    ),
     spotifyBox,
     el("div", { class: "grid2" },
       el("label", { class: "field" }, el("span", {}, "Cím"), title),
@@ -513,7 +541,7 @@ export async function openSongEditor(song = null) {
     onOpen: (d) => {
       dialogRef = d;
       (isNew ? url : readOnly ? picker.node.querySelector("input") ?? title : title).focus();
-      if (!isNew && !readOnly) checkUrl();
+      if (!isNew && !readOnly) checkUrl({ silent: true });
     },
   });
 

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { withTimeout, TimeoutError } from "../public/lib/timeout.js";
 import { createLookup, earliestDiscogsYear, earliestMusicBrainzYear, parseSpotifyPage, searchTitle } from "../lib/lookup.mjs";
 
 const PAGE = `<html><head>
@@ -108,4 +109,25 @@ test("originalYear: Discogs token nélkül nincs fallback; minden forrás hibás
   const down = fakeFetch([[/musicbrainz/, () => new Response("", { status: 503 })]]);
   const l2 = createLookup({ fetchImpl: down.impl, sleep: async () => {} });
   await assert.rejects(l2.originalYear({ artist: "X", title: "Y" }), (e) => e.code === "unavailable");
+});
+
+test("withTimeout: időben kész → eredmény; lejár → TimeoutError és megszakított signal", async () => {
+  assert.equal(await withTimeout(async () => 5, 50), 5);
+  let signal;
+  await assert.rejects(withTimeout((s) => { signal = s; return new Promise(() => {}); }, 10), TimeoutError);
+  assert.equal(signal.aborted, true);
+  await assert.rejects(withTimeout(async () => { throw new Error("saját hiba"); }, 50), /saját hiba/);
+});
+
+test("originalYear quick: a beragadt MusicBrainz után még a Discogs is sorra kerül 5 mp-en belül", async () => {
+  const { impl } = fakeFetch([
+    [/musicbrainz/, () => new Promise(() => {})],
+    [/discogs/, () => Response.json({ results: [{ title: "Republic (3) - Hoztam Virágot", year: "1996" }] })],
+  ]);
+  const l = createLookup({ fetchImpl: impl, discogsToken: "tok" });
+  const start = Date.now();
+  const r = await l.originalYear({ artist: "Republic", title: "Hoztam virágot" }, { quick: true });
+  assert.equal(r.year, 1996);
+  assert.equal(r.source, "discogs");
+  assert.ok(Date.now() - start < 4500);
 });

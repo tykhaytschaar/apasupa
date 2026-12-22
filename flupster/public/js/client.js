@@ -42,13 +42,13 @@ export function logout() {
 
 export const onLogout = (fn) => listeners.add(fn);
 
-async function raw(path, { method = "GET", body, token } = {}) {
+async function raw(path, { method = "GET", body, token, signal } = {}) {
   const headers = {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
   let res;
   try {
-    res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store" });
+    res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store", signal });
   } catch (err) {
     throw new ApiError(0, `Hálózati hiba: ${err.message}`);
   }
