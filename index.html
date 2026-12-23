@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="light dark" />
   <title>apasupa</title>
-  <meta name="description" content="apasupa – indie appok egy fejlesztőtől. Projektek: Matecska, Kifogásgenerátor." />
+  <meta name="description" content="apasupa – indie appok egy fejlesztőtől. Projektek: Flupster, Kifogásgenerátor, Matecska." />
   <meta property="og:title" content="apasupa" />
-  <meta property="og:description" content="Indie appok egy fejlesztőtől. Projektek: Matecska, Kifogásgenerátor." />
+  <meta property="og:description" content="Indie appok egy fejlesztőtől. Projektek: Flupster, Kifogásgenerátor, Matecska." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://apasupa.com/" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231f6f5f'/%3E%3Ctext x='32' y='42' font-size='30' font-family='system-ui,sans-serif' font-weight='700' text-anchor='middle' fill='%23fff'%3Ea%3C/text%3E%3C/svg%3E" />
@@ -87,6 +87,10 @@
     .card-title strong { font-size: 1.3rem; letter-spacing: -0.01em; }
     .card-title span { color: var(--accent); font-size: 0.95rem; white-space: nowrap; }
     .card p { margin: 8px 0 0; color: var(--muted); }
+    /* Kiszürkített, nem kattintható projekt */
+    .card.disabled { opacity: 0.55; filter: grayscale(1); cursor: default; }
+    .card.disabled:hover { transform: none; border-color: var(--line); }
+    .card.disabled .card-title span { color: var(--muted); }
 
     .kofi-frame {
       width: 100%;
@@ -122,12 +126,12 @@
 
     <section id="projektek" aria-labelledby="projektek-cim">
       <h2 id="projektek-cim">Projektek</h2>
-      <a class="card" href="https://matecska.apasupa.com" rel="noopener">
+      <a class="card" href="https://flupster.apasupa.com" rel="noopener">
         <div class="card-title">
-          <strong>Matecska</strong>
-          <span>matecska.apasupa.com →</span>
+          <strong>Flupster</strong>
+          <span>flupster.apasupa.com →</span>
         </div>
-        <p>Alsós matek gyakorló app. Hamarosan iOS-re és Androidra is.</p>
+        <p>Gyűjtsétek közösen a dalokat, rakd össze belőlük a listáidat, és a Flupster app letölti őket.</p>
       </a>
       <a class="card" href="https://excuse.apasupa.com" rel="noopener">
         <div class="card-title">
@@ -136,6 +140,13 @@
         </div>
         <p>Kifogás-generátor minden élethelyzetre.</p>
       </a>
+      <div class="card disabled" aria-disabled="true">
+        <div class="card-title">
+          <strong>Matecska</strong>
+          <span>matecska.apasupa.com</span>
+        </div>
+        <p>Alsós matek gyakorló app. Hamarosan iOS-re és Androidra is.</p>
+      </div>
     </section>
 
     <section id="tamogatas" aria-labelledby="tamogatas-cim">
