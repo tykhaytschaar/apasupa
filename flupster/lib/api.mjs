@@ -20,8 +20,9 @@
 //   POST /api/tags               új közös tag
 //   GET  /api/my/lists, POST /api/my/lists, PATCH|DELETE /api/my/lists/<id>
 //   GET  /api/lookup/spotify?url=…, GET /api/lookup/year?artist=…&title=…[&quick=1]
+//   GET  /api/lookup/playlist?url=…  egy nyilvános Spotify-lista neve és (legfeljebb 100) dala
 
-import { slugify, spotifyTrackId, validateName, validateSongs, validateYear, YEAR_SOURCES, MAX_SONGS, MAX_TEXT_LENGTH } from "../public/lib/songs.js";
+import { slugify, spotifyPlaylistId, spotifyTrackId, validateName, validateSongs, validateYear, YEAR_SOURCES, MAX_SONGS, MAX_TEXT_LENGTH } from "../public/lib/songs.js";
 import { parseTags, validateTag } from "../public/lib/tags.js";
 import { songKey } from "../public/lib/match.js";
 import { DbError } from "./db/errors.mjs";
@@ -351,6 +352,14 @@ export function createApi({ db, verifyCaptcha, lookup, turnstileSiteKey }) {
     return json(200, { spotifyId: id, ...track });
   }
 
+  async function lookupPlaylist(url) {
+    const id = spotifyPlaylistId(url.searchParams.get("url") ?? "");
+    if (!id) throw bad("Ez nem Spotify-lista linkje (https://open.spotify.com/playlist/…).");
+    const list = await lookup.spotifyPlaylist(id);
+    if (list.notFound) throw new HttpError(404, "Nincs ilyen Spotify-lista, vagy nem nyilvános.");
+    return json(200, list);
+  }
+
   async function lookupYear(url) {
     const title = (url.searchParams.get("title") ?? "").trim();
     const artist = (url.searchParams.get("artist") ?? "").trim();
@@ -427,6 +436,7 @@ export function createApi({ db, verifyCaptcha, lookup, turnstileSiteKey }) {
       case "PATCH my/lists/:id": return updateList(req, u, id);
       case "DELETE my/lists/:id": return deleteList(u, id);
       case "GET lookup/spotify": return lookupSpotify(url);
+      case "GET lookup/playlist": return lookupPlaylist(url);
       case "GET lookup/year": return lookupYear(url);
       default: throw new HttpError(404, "Nincs ilyen végpont.");
     }

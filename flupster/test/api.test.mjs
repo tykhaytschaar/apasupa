@@ -24,6 +24,9 @@ function setup({ captchaOk = true } = {}) {
         lookupCalls.push(["spotify", id]);
         return id === ID3 ? { notFound: true } : { title: "Song - 2011 Remaster", cleanTitle: "Song", artist: "Artist", album: "X", albumYear: 2011 };
       },
+      async spotifyPlaylist(id) {
+        return id === ID3 ? { notFound: true } : { name: "Buli", tracks: [{ spotifyId: ID1, title: "Song", artist: "Artist" }], skipped: 0, total: 1 };
+      },
       async originalYear(q) {
         lookupCalls.push(["year", q]);
         return { year: 1975, source: "musicbrainz" };
@@ -367,4 +370,15 @@ test("verifyTurnstile: a siteverify válaszát adja vissza, titok nélkül hibá
   assert.equal(sent.url, "https://challenges.cloudflare.com/turnstile/v0/siteverify");
   assert.equal(sent.body, "secret=s3cret&response=tok&remoteip=1.2.3.4");
   await assert.rejects(verifyTurnstile("tok", null, { fetchImpl }), /TURNSTILE_SECRET_KEY/);
+});
+
+test("lookup/playlist: belépés kell, rossz link, ismeretlen lista", async () => {
+  const { call, login } = setup();
+  const path = (u) => `/api/lookup/playlist?url=${encodeURIComponent(u)}`;
+  assert.equal((await call("GET", path(`spotify:playlist:${ID1}`))).status, 401);
+  const token = await login("a@x.hu");
+  const ok = await call("GET", path(`https://open.spotify.com/playlist/${ID1}?si=x`), { token });
+  assert.equal(ok.body.name, "Buli");
+  assert.equal((await call("GET", path(`https://open.spotify.com/track/${ID1}`), { token })).status, 422);
+  assert.equal((await call("GET", path(`spotify:playlist:${ID3}`), { token })).status, 404);
 });

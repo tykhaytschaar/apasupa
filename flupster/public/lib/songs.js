@@ -25,6 +25,15 @@ export function spotifyTrackId(value) {
   return m ? m[1] : null;
 }
 
+const PLAYLIST_RE =
+  /^(?:https?:\/\/open\.spotify\.com\/(?:intl-[a-z]{2}(?:-[a-z]{2})?\/)?playlist\/([A-Za-z0-9]{22})(?:[/?#].*)?|spotify:playlist:([A-Za-z0-9]{22}))$/i;
+
+/** Spotify-lista (playlist) azonosítója a linkből vagy URI-ból, különben null. */
+export function spotifyPlaylistId(value) {
+  const m = typeof value === "string" ? PLAYLIST_RE.exec(value.trim()) : null;
+  return m ? m[1] ?? m[2] : null;
+}
+
 /** Ékezetmentes, kisbetűs, kötőjeles azonosító a lista nevéből (üres, ha nincs benne betű/szám). */
 export function slugify(name) {
   return String(name)
@@ -105,8 +114,9 @@ export function validateYear(raw) {
  * Egy dal ellenőrzése és normalizálása. Visszaad: { song } vagy { errors: [szöveg] }.
  * A link kanonikus formára alakul: https://open.spotify.com/track/<ID>; a song.spotifyId
  * a track azonosítója. A tags nem kötelező (cella szövege vagy tömb).
+ * allowEmpty: az üres cím, előadó és év nem hiba (""/null marad), importnál később kitölthető.
  */
-export function validateSong(raw) {
+export function validateSong(raw, { allowEmpty = false } = {}) {
   const errors = [];
   const id = spotifyTrackId(raw.url);
   if (!cleanText(raw.url)) errors.push("üres az url");
@@ -114,9 +124,13 @@ export function validateSong(raw) {
 
   const title = cleanText(raw.title);
   const artist = cleanText(raw.artist);
-  for (const e of [textError(title, "title"), textError(artist, "artist")]) if (e) errors.push(e);
+  for (const [value, key] of [[title, "title"], [artist, "artist"]]) {
+    const e = allowEmpty && !value ? null : textError(value, key);
+    if (e) errors.push(e);
+  }
 
-  const { year, error: yearError } = validateYear(raw.releaseYear);
+  const { year = null, error: yearError } =
+    allowEmpty && cleanText(raw.releaseYear) === "" ? {} : validateYear(raw.releaseYear);
   if (yearError) errors.push(yearError);
 
   const { tags, errors: tagErrors } = parseTags(raw.tags ?? []);
@@ -134,7 +148,8 @@ const isBlankRow = (cells) => cells.every((c) => cleanText(c) === "");
  * Táblázatból dalok. Az első nem üres sor a fejléc, az üres sorok kimaradnak; ugyanaz a
  * dal másodszor nem kerül be (duplicates: a kihagyott sor és az első előfordulás sorszáma).
  * Visszaad: { headerErrors, rowErrors: [{ line, errors }], duplicates: [{ line, firstLine }], songs }.
- * A songs elemei a validateSong alakjában, plusz line (a táblázat sora).
+ * A songs elemei a validateSong alakjában, plusz line (a táblázat sora); a cím, az előadó és az
+ * év lehet üres (""/null), ezeket az import ellenőrzése tölti ki.
  */
 export function tableToSongs(rows) {
   const nonEmpty = rows.filter((r) => !isBlankRow(r.cells));
@@ -153,7 +168,7 @@ export function tableToSongs(rows) {
     const raw = Object.fromEntries(
       ALL_COLUMNS.filter((k) => k in columns).map((k) => [k, row.cells[columns[k]] ?? ""]),
     );
-    const result = validateSong(raw);
+    const result = validateSong(raw, { allowEmpty: true });
     if (!result.song) {
       rowErrors.push({ line: row.line, errors: result.errors });
     } else if (seen.has(result.song.spotifyId)) {

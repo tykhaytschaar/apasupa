@@ -6,13 +6,14 @@ import { el, modal, confirmDialog, promptDialog, toast, fill, busy } from "./dom
 import { api } from "./client.js";
 import { state, subscribe, reloadSongsAndLists, songById } from "./store.js";
 import { tagPicker, tagChips } from "./tagpicker.js";
+import { filterBar, tagFilter } from "./filters.js";
 import { quickLookupSpotify, quickLookupYear, runChecks, sourceLabel } from "./checks.js";
 import { filterSongs, sortSongs, NO_TAG, NO_LIST } from "../lib/filter.js";
 import { spotifyTrackId, validateName, validateSong } from "../lib/songs.js";
 import { compareWithSpotify, songKey } from "../lib/match.js";
 
 const view = {
-  filter: { q: "", from: "", to: "", tag: "", listId: "", mine: false },
+  filter: { q: "", from: "", to: "", tags: [], listId: "", mine: false },
   sort: { key: "createdAt", dir: -1 },
   selected: new Set(),
 };
@@ -28,7 +29,12 @@ export function renderSongs(container) {
   const q = el("input", { type: "search", placeholder: "Cím vagy előadó…", "aria-label": "Keresés címre vagy előadóra" });
   const from = el("input", { type: "text", inputmode: "numeric", maxlength: 4, placeholder: "től", class: "year-input", "aria-label": "Évtől" });
   const to = el("input", { type: "text", inputmode: "numeric", maxlength: 4, placeholder: "ig", class: "year-input", "aria-label": "Évig" });
-  const tag = el("select", { "aria-label": "Tag" });
+  const tags = tagFilter({
+    onChange: (value) => {
+      view.filter.tags = value;
+      render();
+    },
+  });
   const list = el("select", { "aria-label": "Lista" });
   const mineBox = el("input", { type: "checkbox" });
   mineBox.addEventListener("change", () => {
@@ -53,19 +59,26 @@ export function renderSongs(container) {
   bindFilter(q, "q");
   bindFilter(from, "from");
   bindFilter(to, "to");
-  bindFilter(tag, "tag");
   bindFilter(list, "listId");
 
+  const bar = filterBar({
+    search: q,
+    fields: [
+      el("div", { class: "toolbar" },
+        el("span", { class: "year-range" }, "Év:", from, "–", to),
+        list,
+        el("label", { class: "check toggle" }, mineBox, "Csak a saját feltöltéseim"),
+      ),
+      tags.node,
+    ],
+    onClear: clearFilters,
+  });
+
   fill(container,
-    el("div", { class: "toolbar" },
+    el("div", { class: "actions" },
       el("button", { class: "btn", type: "button", onclick: () => openSongEditor() }, "+ Új dal"),
-      q,
-      el("span", { class: "year-range" }, "Év:", from, "–", to),
-      tag,
-      list,
-      el("label", { class: "check toggle" }, mineBox, "Csak a saját feltöltéseim"),
-      el("button", { class: "btn secondary", type: "button", onclick: clearFilters }, "Szűrők törlése"),
     ),
+    bar.node,
     summary,
     bulk,
     el("div", { class: "table-scroll" },
@@ -84,8 +97,9 @@ export function renderSongs(container) {
   );
 
   function clearFilters() {
-    view.filter = { q: "", from: "", to: "", tag: "", listId: "", mine: false };
-    for (const i of [q, from, to, tag, list]) i.value = "";
+    view.filter = { q: "", from: "", to: "", tags: [], listId: "", mine: false };
+    for (const i of [q, from, to, list]) i.value = "";
+    tags.clear();
     mineBox.checked = false;
     render();
   }
@@ -105,19 +119,14 @@ export function renderSongs(container) {
 
   function renderSelects() {
     const usedTags = [...new Set(state.songs.flatMap((s) => s.tags))].sort((a, b) => a.localeCompare(b, "hu"));
-    fill(tag,
-      el("option", { value: "" }, "Minden tag"),
-      el("option", { value: NO_TAG }, "Tag nélkül"),
-      usedTags.map((t) => el("option", { value: t }, t)),
-    );
-    tag.value = usedTags.includes(view.filter.tag) || view.filter.tag === NO_TAG ? view.filter.tag : "";
+    tags.setOptions([...usedTags.map((t) => ({ value: t, label: t })), { value: NO_TAG, label: "Tag nélkül" }]);
     fill(list,
       el("option", { value: "" }, "Minden lista"),
       el("option", { value: NO_LIST }, "Egyik listán sem"),
       state.lists.map((l) => el("option", { value: l.id }, l.name)),
     );
     list.value = state.lists.some((l) => l.id === view.filter.listId) || view.filter.listId === NO_LIST ? view.filter.listId : "";
-    view.filter.tag = tag.value;
+    view.filter.tags = tags.value;
     view.filter.listId = list.value;
   }
 
@@ -125,6 +134,8 @@ export function renderSongs(container) {
     // A kijelölésből kiesnek a törölt dalok.
     for (const id of view.selected) if (!songById(id)) view.selected.delete(id);
     const rows = currentRows();
+    const f = view.filter;
+    bar.setCount([f.from || f.to, f.listId, f.mine].filter(Boolean).length + f.tags.length);
     for (const h of headers) {
       const active = view.sort.key === h.key;
       h.th.setAttribute("aria-sort", active ? (view.sort.dir > 0 ? "ascending" : "descending") : "none");

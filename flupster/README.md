@@ -15,7 +15,8 @@ Supabase-projektben vannak. A beállítás lépései: [TEENDOK.md](TEENDOK.md).
 - **Dalok (közös dalkészlet)**: egy Spotify-dal a rendszerben egyszer szerepel (Spotify ID
   szerint), és bárki listájára felkerülhet. A címét, előadóját és évét csak a feltöltője
   módosíthatja; tagelni bárki tagelheti; törölni a feltöltő törölheti, ha más listáján nincs
-  rajta. Táblázat szűrővel (cím/előadó, évtartomány, tag, lista, csak a saját feltöltések),
+  rajta. Táblázat szűrővel (cím/előadó, évtartomány, tagek, lista, csak a saját feltöltések; alapból csukva,
+  több tag közül elég az egyik),
   rendezéssel, tömeges műveletekkel (tag fel/le, listára tesz, új lista a kijelöltekből,
   ellenőrzés, törlés).
 - **Új dal űrlapon**: a Spotify linkből jön a cím és az előadó; ha a beírt adat eltér attól,
@@ -26,10 +27,13 @@ Supabase-projektben vannak. A beállítás lépései: [TEENDOK.md](TEENDOK.md).
   Eltérő évnél javasol, nem ír felül.
 - **Közös tagek**: bárki felvehet újat; ha nagyon hasonló már van („hiphop” ~ „hip-hop”,
   „elektronika” ~ „elektronikus”), rákérdez.
-- **Import** .xlsx, .xls, .csv táblázatból, nem kötelező `tags` oszloppal; a saját, már
+- **Import** nyilvános Spotify-lista linkjéből (a Spotify oldala csak az első 100 dalt adja), vagy
+  .xlsx, .xls, .csv táblázatból, nem kötelező `tags` oszloppal; a saját, már
   feltöltött dalok kihagyhatók vagy frissíthetők, a más által feltöltöttek változatlanok
-  maradnak (de a listára felkerülnek); feltöltés előtt futtatható Spotify- és évellenőrzés; lista is
-  készülhet belőle.
+  maradnak (de a listára felkerülnek); lista is készülhet belőle. A
+  feltöltés előbb ellenőriz (Spotify, év; kihagyható), és kitölti az üres címet, előadót, évet.
+  Az eltérések, a nem ellenőrizhető és a hiányos dalok külön listában jelennek meg; az utóbbi
+  kettő csak (szükség szerint kézi kitöltés utáni) jóváhagyással megy fel, akár később is.
 - **Listák**: mindenki listája egy helyen (belépés nélkül is, akkor csak olvasható), készítővel,
   dalszámmal, tagekkel; szűrhető. Egy lista saját nézetben nyílik (`#lists/<id>`): a sajátnál bal
   oldalt a listán lévő dalok ABC-sorrendben, jobb oldalt a közös dalkészlet keresője (cím/előadó,
@@ -49,6 +53,9 @@ oszlopnál hibát jelez):
 | `artist` | Előadó |
 | `releaseYear` | Megjelenés éve (1000–2100) |
 | `tags` | Nem kötelező: tagek vesszővel vagy pontosvesszővel (max. 10, egyenként max. 30 karakter) |
+
+A `title`, `artist` és `releaseYear` cella lehet üres: importkor a link alapján kitöltődik, vagy kézzel
+pótolható.
 
 - .xlsx és .xls (Excel 97–2003): az első munkalap. Az Excel 5/95 formátumot és a jelszóval védett fájlt nem olvassa.
 - .csv: vessző, pontosvessző vagy tab; UTF-8 vagy Windows-1250 (magyar Excel-export).
@@ -79,7 +86,7 @@ Belépés és a felület végpontjai (`Authorization: Bearer <accessToken>`): `P
 `/api/auth/verify`, `/api/auth/refresh`; `GET|PUT /api/me`; `GET|POST /api/songs`,
 `PATCH /api/songs/<id>`, `POST /api/songs/delete`, `POST /api/songs/tags`; `POST /api/tags`;
 `GET|POST /api/my/lists`, `PATCH|DELETE /api/my/lists/<id>`; `GET /api/lookup/spotify?url=`,
-`GET /api/lookup/year?artist=&title=` (`quick=1`: a lassú MusicBrainz helyett 2,8 mp után a Discogs jön). A részletek a `lib/api.mjs` fejlécében.
+`GET /api/lookup/playlist?url=`, `GET /api/lookup/year?artist=&title=` (`quick=1`: a lassú MusicBrainz helyett 2,8 mp után a Discogs jön). A részletek a `lib/api.mjs` fejlécében.
 
 Hibák: `400` rossz JSON, `401` belépés kell, `403` captcha, `404`, `405`, `409` foglalt
 (becenév), `410`, `413` túl nagy, `422` formátumhiba (`details`), `429` túl sok kérés,
@@ -107,7 +114,7 @@ mindent; a linkeket kanonikus `https://open.spotify.com/track/<ID>` alakra hozza
 | `public/index.html`, `public/app.js`, `public/style.css` | A felület (build nélkül, ES modulok) |
 | `public/js/` | Nézetek: belépés, Dalok, Listák (áttekintés és egy lista), Import, ellenőrzés, tagválasztó, adattár, API-kliens |
 | `public/lib/songs.js` | Formátum és validáció, a böngésző és a szerver is ezt használja |
-| `public/lib/tags.js`, `match.js`, `text.js`, `filter.js`, `timeout.js` | Tagek és hasonlóság, Spotify-egyeztetés, szűrés, időkorlát |
+| `public/lib/tags.js`, `match.js`, `text.js`, `filter.js`, `timeout.js`, `verify.js` | Tagek és hasonlóság, Spotify-egyeztetés, szűrés, időkorlát, import ellenőrzése |
 | `public/lib/csv.js`, `xlsx.js`, `xls.js` | Függőség nélküli CSV-, xlsx- és xls-olvasó |
 | `lib/api.mjs` | Az API (adatréteg, captcha és lookup kívülről beadva) |
 | `lib/db/supabase.mjs`, `lib/db/memory.mjs` | Adatréteg: Supabase (élesben) és memóriabeli (dev, tesztek) |

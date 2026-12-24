@@ -16,7 +16,7 @@ const PORT = Number(env.PORT || 8888);
 const SITE_KEY = env.TURNSTILE_SITE_KEY || "1x00000000000000000000AA";
 const SECRET = env.TURNSTILE_SECRET_KEY || "1x0000000000000000000000000000000AA";
 const ROOT = new URL("../public/", import.meta.url).pathname;
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".csv": "text/csv" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".csv": "text/csv", ".png": "image/png" };
 
 let db;
 const MEMORY = !(env.SUPABASE_URL && env.SUPABASE_KEY);

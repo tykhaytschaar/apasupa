@@ -15,13 +15,38 @@ const LOOKUP_TIMEOUT_MS = 5000; // a dal űrlapján ennyit várunk egy lekérdez
 
 const lookupSpotify = (url, signal) =>
   api(`/api/lookup/spotify?url=${encodeURIComponent(url)}`, { signal });
-const lookupYear = (artist, title) => api(`/api/lookup/year?${new URLSearchParams({ artist, title })}`);
+const lookupYear = (artist, title, signal) =>
+  api(`/api/lookup/year?${new URLSearchParams({ artist, title })}`, { signal });
 
 // Az űrlap lekérdezései időkorláttal. A quick jelzi a szervernek, hogy ebbe a Discogsnak is bele
 // kell férnie. A tömeges ellenőrzés (runChecks) korlát nélkül megy, ott az alaposság a fontosabb.
 export const quickLookupSpotify = (url) => withTimeout((signal) => lookupSpotify(url, signal), LOOKUP_TIMEOUT_MS);
 export const quickLookupYear = (artist, title) =>
   withTimeout((signal) => api(`/api/lookup/year?${new URLSearchParams({ artist, title, quick: "1" })}`, { signal }), LOOKUP_TIMEOUT_MS);
+
+export const lookupPlaylist = (url) =>
+  withTimeout((signal) => api(`/api/lookup/playlist?url=${encodeURIComponent(url)}`, { signal }), 9000);
+
+/**
+ * Az import lekérdezései (lib/verify.js). Az évet alaposan keresi; ha az egyszer nem sikerül (pl.
+ * a MusicBrainz túlterhelt), onnantól gyors keresésre vált, amiben a Discogs is sorra kerül.
+ */
+export function importLookups() {
+  let quick = false;
+  return {
+    spotify: quickLookupSpotify,
+    async year(artist, title) {
+      if (!quick) {
+        try {
+          return await withTimeout((signal) => lookupYear(artist, title, signal), 9000);
+        } catch {
+          quick = true;
+        }
+      }
+      return quickLookupYear(artist, title);
+    },
+  };
+}
 
 /**
  * @param {Array<{ key, url, title, artist, releaseYear }>} items

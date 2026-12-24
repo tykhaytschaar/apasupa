@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { withTimeout, TimeoutError } from "../public/lib/timeout.js";
-import { createLookup, earliestDiscogsYear, earliestMusicBrainzYear, parseSpotifyPage, searchTitle } from "../lib/lookup.mjs";
+import { createLookup, parsePlaylistEmbed, earliestDiscogsYear, earliestMusicBrainzYear, parseSpotifyPage, searchTitle } from "../lib/lookup.mjs";
 
 const PAGE = `<html><head>
 <meta property="og:title" content="Despacito - Remix"/>
@@ -130,4 +130,33 @@ test("originalYear quick: a beragadt MusicBrainz után még a Discogs is sorra k
   assert.equal(r.year, 1996);
   assert.equal(r.source, "discogs");
   assert.ok(Date.now() - start < 4500);
+});
+
+const embed = (pageProps) => `<html><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps } })}</script></html>`;
+const track = (uri, title, subtitle) => ({ uri, title, subtitle, entityType: "track" });
+
+test("parsePlaylistEmbed: dalok tisztított címmel, a nem dal elemek kimaradnak, 404 → null", () => {
+  const r = parsePlaylistEmbed(embed({ state: { data: { entity: { name: "Buli", trackList: [
+    track("spotify:track:4uLU6hMCjMI75M1A2tKUQC", "Song - 2009 Remaster", "A,\u00a0B"),
+    track("spotify:episode:4uLU6hMCjMI75M1A2tKUQC", "Podcast", "X"),
+  ] } } } }));
+  assert.deepEqual(r, { name: "Buli", tracks: [{ spotifyId: "4uLU6hMCjMI75M1A2tKUQC", title: "Song", artist: "A, B" }], skipped: 1 });
+  assert.equal(parsePlaylistEmbed(embed({ status: 404 })), null);
+  assert.throws(() => parsePlaylistEmbed("<html></html>"), (e) => e.code === "unavailable");
+});
+
+test("spotifyPlaylist: 100 dalnál a teljes dalszámot is megnézi", async () => {
+  const id = "37i9dQZF1DX4UtSsGT1Sbe";
+  const many = Array.from({ length: 100 }, () => track("spotify:track:4uLU6hMCjMI75M1A2tKUQC", "S", "A"));
+  const { impl, calls } = fakeFetch([
+    [/embed\/playlist\/37i9/, () => new Response(embed({ state: { data: { entity: { name: "L", trackList: many } } } }))],
+    [/embed\/playlist/, () => new Response(embed({ status: 404 }))],
+    [/open\.spotify\.com\/playlist/, () => new Response('<meta name="music:song_count" content="150"/>')],
+  ]);
+  const l = createLookup({ fetchImpl: impl });
+  const r = await l.spotifyPlaylist(id);
+  assert.equal(r.total, 150);
+  assert.equal(r.tracks.length, 100);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(await l.spotifyPlaylist("0".repeat(22)), { notFound: true });
 });

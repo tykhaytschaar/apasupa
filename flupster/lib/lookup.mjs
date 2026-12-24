@@ -1,11 +1,13 @@
 // Külső adatforrások a feltöltő felülethez (csak szerveroldalon, belépett felhasználónak):
 // - Spotify: a dal linkjéhez tartozó cím és előadó, a dal nyilvános oldalának meta tagjeiből
-//   (kulcs nélkül; a Web API 2026 óta Premium fiókhoz és engedélyezett felhasználókhoz kötött).
+//   (kulcs nélkül), és egy nyilvános lista első 100 dala a beágyazott oldalából (a Web API
+//   2026 óta Premium fiókhoz és engedélyezett felhasználókhoz kötött).
 // - Eredeti megjelenési év: MusicBrainz (kulcs nélkül, másodpercenként 1 kérés), ha nincs
 //   találat vagy nem elérhető, Discogs (személyes token kell: DISCOGS_TOKEN).
 
 import { DbError } from "./db/errors.mjs";
 import { coreTitle, splitArtists, cleanSpotifyTitle, primaryArtist } from "../public/lib/match.js";
+import { spotifyTrackId } from "../public/lib/songs.js";
 import { fold, similarity } from "../public/lib/text.js";
 import { withTimeout } from "../public/lib/timeout.js";
 
@@ -14,6 +16,7 @@ const MB_INTERVAL_MS = 1100;
 const MB_QUICK_MS = 2800; // gyors keresésnél ennyi jut a MusicBrainzre, hogy a Discogs is beleférjen 5 mp-be
 const MB_PAGE = 100;
 const MB_MAX_PAGES = 3;
+const PLAYLIST_EMBED_MAX = 100;
 const CACHE_TTL_MS = 24 * 3600 * 1000;
 const CACHE_MAX = 2000;
 
@@ -50,6 +53,27 @@ export function parseSpotifyPage(html) {
     album: parts.length >= 4 ? parts.slice(1, -2).join(" · ") : null,
     albumYear: Number.isInteger(year) ? year : null,
   };
+}
+
+/**
+ * A Spotify beágyazott listaoldalából: { name, tracks: [{ spotifyId, title, artist }], skipped } vagy
+ * null (nincs ilyen, vagy nem nyilvános). skipped: a nem Spotify-dalok (podcast, helyi fájl) száma.
+ * Az oldal legfeljebb az első 100 dalt tartalmazza.
+ */
+export function parsePlaylistEmbed(html) {
+  const json = /<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/.exec(html)?.[1];
+  if (!json) throw new DbError("unavailable", "A Spotify-lista nem olvasható.");
+  const props = JSON.parse(json).props?.pageProps ?? {};
+  if (props.status === 404) return null;
+  const entity = props.state?.data?.entity;
+  if (!Array.isArray(entity?.trackList)) throw new DbError("unavailable", "A Spotify-lista nem olvasható.");
+  const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+  const tracks = [];
+  for (const t of entity.trackList) {
+    const spotifyId = spotifyTrackId(t.uri);
+    if (spotifyId) tracks.push({ spotifyId, title: cleanSpotifyTitle(clean(t.title)), artist: clean(t.subtitle) });
+  }
+  return { name: clean(entity.name), tracks, skipped: entity.trackList.length - tracks.length };
 }
 
 /** A cím a kereséshez: a „ - …” toldalék és a zárójeles részek nélkül. */
@@ -146,6 +170,30 @@ export function createLookup({
     });
   }
 
+  /** Egy nyilvános Spotify-lista dalai (legfeljebb 100) és a lista teljes hossza (total, ha ismert). */
+  async function spotifyPlaylist(id) {
+    const headers = { "Accept-Language": "en", "User-Agent": USER_AGENT };
+    const res = await fetchImpl(`https://open.spotify.com/embed/playlist/${id}`, { headers });
+    if (res.status === 404 || res.status === 400) return { notFound: true };
+    if (!res.ok) throw new DbError("unavailable", `A Spotify nem válaszolt (HTTP ${res.status}).`);
+    const list = parsePlaylistEmbed(await res.text());
+    if (!list) return { notFound: true };
+    const got = list.tracks.length + list.skipped;
+    let total = got;
+    if (got >= PLAYLIST_EMBED_MAX) {
+      // Lehet, hogy hosszabb: a teljes dalszám a lista rendes oldalán van.
+      total = null;
+      try {
+        const page = await fetchImpl(`https://open.spotify.com/playlist/${id}`, { headers });
+        const n = page.ok ? Number.parseInt(metaContent(await page.text(), "music:song_count") ?? "", 10) : NaN;
+        if (Number.isInteger(n)) total = n;
+      } catch {
+        // a dalszám csak tájékoztató
+      }
+    }
+    return { ...list, total };
+  }
+
   async function musicBrainzPage(query, offset, signal) {
     for (let attempt = 0; attempt < 3; attempt++) {
       const wait = mbNext - clock();
@@ -222,5 +270,5 @@ export function createLookup({
     }, (v) => !v.errors?.length);
   }
 
-  return { spotifyTrack, originalYear };
+  return { spotifyTrack, spotifyPlaylist, originalYear };
 }

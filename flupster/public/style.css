@@ -46,22 +46,13 @@ code { font: 0.88em ui-monospace, SFMono-Regular, Menlo, monospace; }
 .wrap { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
 
 header { padding: 40px 0 28px; }
-.brand {
-  display: inline-flex; align-items: center; gap: 12px;
-  font-weight: 700; font-size: 1.05rem; letter-spacing: 0.01em; color: var(--fg);
-}
-.brand-mark {
-  width: 36px; height: 36px; border-radius: 10px;
-  background: var(--accent); color: var(--accent-fg);
-  display: grid; place-items: center; font: 900 1.15rem var(--rounded);
-}
-h1 {
-  margin: 28px 0 12px;
-  font-family: var(--rounded); font-weight: 800;
-  font-size: clamp(1.8rem, 5vw, 2.6rem);
-  line-height: 1.1; letter-spacing: -0.02em;
-}
-.lead { margin: 0; color: var(--muted); font-size: 1.1rem; max-width: 52ch; }
+.brand { display: inline-flex; align-items: center; gap: 14px; }
+.brand h1 { margin: 0; line-height: 0; }
+.brand img { height: 56px; width: auto; }
+.brand a { color: var(--muted); font-size: 0.95rem; white-space: nowrap; }
+.brand a:hover { color: var(--accent); }
+@media (max-width: 600px) { .brand img { height: 46px; } }
+.lead { margin: 22px 0 0; color: var(--muted); font-size: 1.1rem; max-width: 52ch; }
 .lead.small { font-size: 1rem; margin-bottom: 18px; }
 
 section { padding: 28px 0; border-top: 1px solid var(--line); }
@@ -116,7 +107,9 @@ input[type="file"]::file-selector-button {
 table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { color: var(--muted); font-weight: 600; }
-.table-scroll { overflow-x: auto; }
+/* position: a benne lévő .sr-only (absolute) elemek is itt görgetődjenek, különben mobilon az egész
+   oldalt kiszélesítik. */
+.table-scroll { overflow-x: auto; position: relative; }
 .preview td { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .report:empty { display: none; }
@@ -190,6 +183,30 @@ footer a { color: var(--muted); }
 .toolbar select { width: auto; flex: 0 1 190px; }
 .toolbar .hint { margin: 0; flex: 1 1 300px; }
 .toolbar > .btn.secondary { min-height: var(--control-h); }
+/* Az „új” gomb külön sorban, a szűrőktől vonallal elválasztva. */
+.actions { padding-bottom: 18px; margin-bottom: 18px; border-bottom: 1px solid var(--line); }
+/* Lenyitható szűrők */
+.filters { margin-bottom: 14px; }
+.filters .toolbar { margin: 0; }
+.filters .toolbar input[type=search] { flex-basis: 160px; min-width: 0; }
+.filter-toggle::after {
+  content: ""; width: 7px; height: 7px; margin: -4px 0 0 4px;
+  border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.filter-toggle[aria-expanded=true]::after { transform: rotate(225deg); margin-top: 4px; }
+.btn.secondary.filter-toggle.active { border-color: var(--accent); color: var(--accent); }
+.filter-panel {
+  display: grid; gap: 16px; justify-items: start; margin-top: 10px; padding: 16px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; --field: var(--bg);
+}
+.filter-label { display: block; margin-bottom: 8px; font-weight: 600; }
+.tag-toggles { display: flex; flex-wrap: wrap; gap: 8px; max-height: 220px; overflow-y: auto; padding: 2px; }
+.tag-toggle {
+  font: inherit; font-size: 0.92rem; color: var(--fg); cursor: pointer;
+  background: var(--card); border: 1px solid var(--line-strong); border-radius: 999px; padding: 0 14px; min-height: 36px;
+}
+.tag-toggle:hover { border-color: var(--muted); }
+.tag-toggle[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
 .toolbar .toggle { white-space: nowrap; color: var(--muted); padding: 0 4px; }
 .year-range { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
 .year-input { width: 5.5em !important; text-align: center; padding-left: 8px !important; padding-right: 8px !important; }
@@ -363,9 +380,6 @@ li.loading { display: flex; align-items: center; gap: 12px; padding: 18px 4px; c
 .panel-box { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px; min-width: 0; }
 .panel-box h3 { margin: 0 0 12px; font: 700 1.1rem var(--rounded); display: flex; gap: 10px; align-items: baseline; }
 .pick-list.tall { max-height: min(62vh, 640px); }
-.toolbar.compact { margin-bottom: 8px; }
-.toolbar.compact input[type=search] { flex-basis: 100%; }
-.toolbar.compact select { flex: 1 1 160px; }
 .result-info { margin: 0 0 6px; font-size: 0.9rem; }
 
 /* Mentés sáv: alul tapad, ha van mentetlen változás. */
@@ -387,3 +401,26 @@ li.loading { display: flex; align-items: center; gap: 12px; padding: 18px 4px; c
 .inline-row > .btn { flex: none; min-height: var(--control-h); }
 #login .captcha { margin: -6px 0 0; }
 #login .error { margin: 16px 0 0; } /* a közös .error negatív felső margója a gombra csúsztatná */
+
+/* ---- Import ------------------------------------------------------------------------------- */
+.or-line { display: flex; align-items: center; gap: 14px; margin: 4px 0 18px; color: var(--muted); font-size: 0.92rem; }
+.or-line::before, .or-line::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.import-review { display: grid; gap: 16px; }
+.import-review > * { margin: 0; min-width: 0; }
+.import-review .panel-box h3 .meta { font-weight: 400; }
+.import-review .panel-box > .hint { margin: -4px 0 8px; }
+.import-review progress { width: 100%; height: 10px; accent-color: var(--accent); }
+.check-progress { margin: 0 0 8px; }
+.review-list { list-style: none; margin: 0 0 14px; padding: 0; }
+.review-list > li { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.review-list a { color: var(--fg); }
+.review-list .meta { margin: 6px 0 0; }
+.review-list .meta a { color: var(--accent); }
+.review-fields { display: grid; grid-template-columns: 1fr 1fr auto auto; gap: 8px 12px; align-items: center; --field: var(--bg); }
+.review-fields .check { white-space: nowrap; }
+.review-fields .check:has(input:disabled) { opacity: 0.5; cursor: not-allowed; }
+.review-fields input.empty { border-color: var(--warn); }
+@media (max-width: 700px) {
+  .review-fields { grid-template-columns: auto 1fr; }
+  .review-fields > input:not(.year-input) { grid-column: 1 / -1; }
+}

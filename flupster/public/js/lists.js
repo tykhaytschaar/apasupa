@@ -7,6 +7,7 @@ import { el, confirmDialog, promptDialog, toast, formatTime, fill, busy } from "
 import { api } from "./client.js";
 import { state, subscribe, reloadSongsAndLists, songById, listById, applyList, removeList } from "./store.js";
 import { tagChips } from "./tagpicker.js";
+import { filterBar, tagFilter } from "./filters.js";
 import { filterSongs, filterLists, sortSongs, NO_OWNER, NO_TAG } from "../lib/filter.js";
 import { validateName } from "../lib/songs.js";
 
@@ -36,17 +37,30 @@ export function renderLists(container, { loggedIn }) {
 
   const q = el("input", { type: "search", placeholder: "Lista vagy készítő…", "aria-label": "Lista keresése" });
   const owner = el("select", { "aria-label": "Készítő" });
-  const tag = el("select", { "aria-label": "Tag" });
+  const tags = tagFilter({ onChange: () => renderOverview() });
   const mineOnly = el("input", { type: "checkbox" });
   const newBtn = el("button", { class: "btn", type: "button", onclick: createList }, "+ Új lista");
   const mineLabel = el("label", { class: "check toggle" }, mineOnly, "Csak a sajátjaim");
   const ul = el("ul", { class: "cards" });
+  const actions = el("div", { class: "actions" }, newBtn);
+  const bar = filterBar({
+    search: q,
+    fields: [el("div", { class: "toolbar" }, owner, mineLabel), tags.node],
+    onClear: () => {
+      q.value = "";
+      owner.value = "";
+      mineOnly.checked = false;
+      tags.clear();
+      renderOverview();
+    },
+  });
   fill(overview,
-    el("div", { class: "toolbar" }, newBtn, q, owner, tag, mineLabel),
+    actions,
+    bar.node,
     el("p", { class: "hint list-hint" }, "A listák nyilvánosak: az appban bárki letöltheti őket. Üres lista csak a készítőjének látszik."),
     ul,
   );
-  for (const i of [q, owner, tag, mineOnly]) i.addEventListener("input", renderOverview);
+  for (const i of [q, owner, mineOnly]) i.addEventListener("input", renderOverview);
 
   function visibleLists() {
     return state.allLists
@@ -57,19 +71,17 @@ export function renderLists(container, { loggedIn }) {
 
   function renderSelects(lists) {
     const owners = [...new Set(lists.map((l) => l.owner ?? NO_OWNER))].sort((a, b) => a.localeCompare(b, "hu"));
-    const tags = [...new Set(lists.flatMap((l) => l.tags))].sort((a, b) => a.localeCompare(b, "hu"));
+    const usedTags = [...new Set(lists.flatMap((l) => l.tags))].sort((a, b) => a.localeCompare(b, "hu"));
     const keep = (sel, values) => (values.includes(sel.value) ? sel.value : "");
     const o = keep(owner, owners);
-    const t = keep(tag, tags);
     fill(owner, el("option", { value: "" }, "Minden készítő"), owners.map((n) => el("option", { value: n }, n === NO_OWNER ? "(becenév nélkül)" : n)));
-    fill(tag, el("option", { value: "" }, "Minden tag"), tags.map((n) => el("option", { value: n }, n)));
+    tags.setOptions(usedTags.map((t) => ({ value: t, label: t })));
     owner.value = o;
-    tag.value = t;
   }
 
   function renderOverview() {
     const in_ = loggedIn();
-    newBtn.hidden = !in_;
+    actions.hidden = !in_;
     mineLabel.hidden = !in_;
     if (!state.library) {
       fill(ul, el("li", { class: "loading", role: "status" }, el("span", { class: "busy-disc small", "aria-hidden": "true" }), "Listák betöltése…"));
@@ -77,7 +89,8 @@ export function renderLists(container, { loggedIn }) {
     }
     const all = visibleLists();
     renderSelects(all);
-    const shown = filterLists(all, { q: q.value, owner: owner.value || null, tag: tag.value || null })
+    bar.setCount([owner.value, in_ && mineOnly.checked].filter(Boolean).length + tags.value.length);
+    const shown = filterLists(all, { q: q.value, owner: owner.value || null, tags: tags.value })
       .filter((l) => !(in_ && mineOnly.checked) || l.mine);
     fill(ul,
       ...(shown.length
@@ -106,7 +119,8 @@ export function renderLists(container, { loggedIn }) {
 
   let current = null; // a megnyitott lista azonosítója
   let draft = null; // { name, songIds } – a mentetlen állapot (csak a saját listán)
-  const searchState = { q: "", tag: "", from: "", to: "" };
+  const emptySearch = () => ({ q: "", tags: [], from: "", to: "", open: false });
+  const searchState = emptySearch();
 
   const listFields = (l) => ({ name: l.name, songIds: [...l.songIds] });
   const isDirty = () => {
@@ -174,19 +188,30 @@ export function renderLists(container, { loggedIn }) {
     const bar = el("div", { class: "save-bar", role: "region", "aria-label": "Mentés" });
 
     const sq = el("input", { type: "search", placeholder: "Cím vagy előadó…", "aria-label": "Dal keresése az összes dal között", value: searchState.q });
-    const stag = el("select", { "aria-label": "Tag" },
-      el("option", { value: "" }, "Minden tag"),
-      el("option", { value: NO_TAG }, "(tag nélkül)"),
-      state.tags.map((t) => el("option", { value: t.name }, t.name)),
-    );
-    stag.value = searchState.tag;
+    const stags = tagFilter({ value: searchState.tags, onChange: (value) => { searchState.tags = value; renderSongs(); } });
+    stags.setOptions([...state.tags.map((t) => ({ value: t.name, label: t.name })), { value: NO_TAG, label: "Tag nélkül" }]);
+    searchState.tags = stags.value;
     const from = el("input", { type: "text", inputmode: "numeric", maxlength: 4, placeholder: "től", class: "year-input", "aria-label": "Évtől", value: searchState.from });
     const to = el("input", { type: "text", inputmode: "numeric", maxlength: 4, placeholder: "ig", class: "year-input", "aria-label": "Évig", value: searchState.to });
-    for (const [i, k] of [[sq, "q"], [stag, "tag"], [from, "from"], [to, "to"]]) {
+    for (const [i, k] of [[sq, "q"], [from, "from"], [to, "to"]]) {
       i.addEventListener("input", () => { searchState[k] = i.value; renderSongs(); });
     }
 
+    const searchBar = filterBar({
+      search: sq,
+      fields: [el("span", { class: "year-range" }, "Év:", from, "–", to), stags.node],
+      open: searchState.open,
+      onToggle: (open) => { searchState.open = open; },
+      onClear: () => {
+        for (const i of [sq, from, to]) i.value = "";
+        stags.clear();
+        Object.assign(searchState, { q: "", tags: [], from: "", to: "" });
+        renderSongs();
+      },
+    });
+
     function renderSongs() {
+      searchBar.setCount((searchState.from || searchState.to ? 1 : 0) + searchState.tags.length);
       const songs = sortSongs(draft.songIds.map(songById).filter(Boolean), "title", 1);
       count.textContent = `${songs.length} dal`;
       fill(onList,
@@ -238,7 +263,7 @@ export function renderLists(container, { loggedIn }) {
         ),
         el("section", { class: "panel-box", "aria-labelledby": "add-h" },
           el("h3", { id: "add-h" }, "Dal hozzáadása"),
-          el("div", { class: "toolbar compact" }, sq, stag, el("span", { class: "year-range" }, "Év:", from, "–", to)),
+          searchBar.node,
           resultInfo,
           results,
         ),
@@ -329,7 +354,7 @@ export function renderLists(container, { loggedIn }) {
     show(id) {
       if (id !== current) {
         draft = null;
-        Object.assign(searchState, { q: "", tag: "", from: "", to: "" });
+        Object.assign(searchState, emptySearch());
       }
       current = id;
       overview.hidden = Boolean(id);

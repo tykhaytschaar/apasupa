@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { matchHeader, slugify, spotifyTrackId, tableToSongs, validateSongs, validateName } from "../public/lib/songs.js";
+import { matchHeader, slugify, spotifyPlaylistId, spotifyTrackId, tableToSongs, validateSongs, validateName } from "../public/lib/songs.js";
 
 const ID = "4uLU6hMCjMI75M1A2tKUQC";
 const rows = (...r) => r.map((cells, i) => ({ line: i + 1, cells }));
@@ -78,7 +78,7 @@ test("tableToSongs: hibás sorok sorszámmal", () => {
   assert.equal(r.duplicates.length, 0);
   assert.deepEqual(r.rowErrors.map((e) => e.line), [2, 3]);
   assert.match(r.rowErrors[0].errors[0], /nem Spotify dal/);
-  assert.equal(r.rowErrors[1].errors.length, 2);
+  assert.equal(r.rowErrors[1].errors.length, 1, "az üres cím nem hiba, a rossz év igen");
 });
 
 test("tableToSongs: rossz fejléc esetén nincs soronkénti ellenőrzés", () => {
@@ -116,4 +116,18 @@ test("validateSongs: ismeretlen kulcs, rossz típus, ismétlődés, yearSource",
   assert.match(bad.errors.join(" "), /már szerepel/);
   assert.ok(validateSongs([]).errors);
   assert.ok(validateSongs(null).errors);
+});
+
+test("spotifyPlaylistId", () => {
+  assert.equal(spotifyPlaylistId(`https://open.spotify.com/intl-hu/playlist/${ID}?si=a`), ID);
+  assert.equal(spotifyPlaylistId(`spotify:playlist:${ID}`), ID);
+  assert.equal(spotifyPlaylistId(`https://open.spotify.com/track/${ID}`), null);
+});
+
+test("tableToSongs: az üres cím, előadó, év megmarad kitöltésre; a rossz év és link hiba; a szerver az üreset nem fogadja el", () => {
+  const r = tableToSongs(rows(["url", "title", "artist", "releaseYear"], [`spotify:track:${ID}`, "", " ", ""], ["", "A", "B", "1984"]));
+  assert.equal(r.songs.length, 1);
+  assert.deepEqual([r.songs[0].title, r.songs[0].artist, r.songs[0].releaseYear], ["", "", null]);
+  assert.deepEqual(r.rowErrors.map((e) => e.line), [3]);
+  assert.ok(validateSongs([{ url: `spotify:track:${ID}`, title: "", artist: "B", releaseYear: null }]).errors);
 });
